@@ -339,9 +339,9 @@ bool save(const Frame& im,const Str& src,const Str& dest,bool replace,bool keep,
        (replace?src!=dest:GetFileAttributesW(dest.c_str())!=INVALID_FILE_ATTRIBUTES)||
        (keep&&(!jpeg(t)||!jpeg(ext(src)))))return false;
     if(t==L"ico"&&std::max(im.w,im.h)>256){
-        Com<IWICImagingFactory> f;Com<IWICBitmap> b;Frame small;
+        Com<IWICImagingFactory> f;Com<IWICBitmap> b;Frame iconFrame;
         return factory(f)&&SUCCEEDED(f->CreateBitmapFromMemory(im.w,im.h,GUID_WICPixelFormat32bppBGRA,
-               im.w*4,im.w*im.h*4,(BYTE*)im.px.data(),&b))&&pixels(f.Get(),b,small,256)&&save(small,src,dest,replace,false,expectedModified);
+               im.w*4,im.w*im.h*4,(BYTE*)im.px.data(),&b))&&pixels(f.Get(),b,iconFrame,256)&&save(iconFrame,src,dest,replace,false,expectedModified);
     }
     auto temp=join(parent(dest),L".lp-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64())+L".tmp."+t);
     struct Cleanup{
