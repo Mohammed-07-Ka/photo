@@ -17,7 +17,7 @@ jobs:
           call "%VS%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 || exit /b 1
           python -m pip install --require-hashes -r tests/requirements.txt || exit /b 1
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl || exit /b 1
-          cmake --build build --target LocalPhotos unit -j 4 || exit /b 1
+          cmake --build build --target LocalPhotos unit -j 4 -- -k 0 || exit /b 1
           ctest --test-dir build --no-tests=error --output-on-failure || exit /b 1
           cmake --install build --prefix dist --component Viewer || exit /b 1
           dumpbin /imports dist\LocalPhotos.exe > imports.txt || exit /b 1

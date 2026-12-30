@@ -127,9 +127,9 @@ Picture decode(const Str& path,unsigned index,unsigned edge,bool dimensionsOnly)
         if(edge&&std::max(out->w,out->h)>edge){
             Com<IWICBitmap> src;
             if(FAILED(f->CreateBitmapFromMemory(out->w,out->h,GUID_WICPixelFormat32bppBGRA,out->w*4,out->w*out->h*4,(BYTE*)out->px.data(),&src)))return {};
-            auto small=std::make_shared<Frame>();
-            if(!pixels(f.Get(),src,*small,edge))return {};
-            out=small;
+            auto thumbnail=std::make_shared<Frame>();
+            if(!pixels(f.Get(),src,*thumbnail,edge))return {};
+            out=thumbnail;
         }
     }else{
         Com<IWICBitmapDecoder> d;
