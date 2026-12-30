@@ -1,6 +1,6 @@
 """Fail-closed release scanner. Scope: all shipped files, direct and delayed PE imports."""
 from pathlib import Path
-import re, sys, hashlib, zipfile, json
+import os, re, sys, hashlib, zipfile, json, functools
 import pefile
 
 allowed = {"localphotos.exe", "licenses/webp/copying", "licenses/webp/patents", "register.ps1"}
@@ -19,6 +19,14 @@ def check(dll, symbol):
     require(not denied.search(dll+"!"+symbol),dll+"!"+symbol)
     return lib+"!"+symbol
 
+@functools.lru_cache(None)
+def export_names(dll):
+    require(dll in {x+".dll" for x in system}, "unknown import by ordinal "+dll)
+    table=pefile.PE(str(Path(os.environ["SystemRoot"])/"System32"/dll),fast_load=True)
+    table.parse_data_directories(directories=[0])
+    return {s.ordinal:s.name.decode("ascii") for s in table.DIRECTORY_ENTRY_EXPORT.symbols
+            if s.name and not s.forwarder}
+
 def imports(data):
     pe=pefile.PE(data=data,fast_load=True)
     require(pe.FILE_HEADER.Machine==0x8664,"not x64")
@@ -30,7 +38,9 @@ def imports(data):
         for d in entries:
             require(d.imports,"empty import descriptor")
             for i in d.imports:
-                result.append((idx,check(d.dll.decode("ascii"),i.name and i.name.decode("ascii"))))
+                dll=d.dll.decode("ascii").lower()
+                sym=i.name.decode("ascii") if i.name else export_names(dll).get(i.ordinal)
+                result.append((idx,check(dll,sym)))
     require(result,"no imports")
     return sorted(result)
 
@@ -55,6 +65,7 @@ def scan(files):
     return {k:hashlib.sha256(v).hexdigest() for k,v in files.items()}
 
 def test(exe):
+    require(export_names("d2d1.dll").get(1)=="D2D1CreateFactory","D2D1 ordinal mismatch")
     require(check("KERNEL32.dll","ReadFile")=="kernel32!ReadFile","clean")
     for dll,sym in [("winhttp","WinHttpOpen"),("ws2_32","socket"),("kernel32","GetSystemFirmwareTable"),
                     ("advapi32","EventWriteTransfer"),("kernel32","CfHydratePlaceholder"),

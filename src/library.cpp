@@ -30,7 +30,7 @@ void Viewer::scan(){
                 index=std::clamp(index,0,int(files.size())-1);
                 path=files[index].path;load();
             }else{photo.reset();gpu.clear();path.clear();busy=false;error=tr(L"No supported local images",L"لا توجد صور محلية مدعومة");}
-            first=std::max(0,index-3);redraw();
+            first=std::max(0,index-3);schedule();redraw();
         };
     });
 }

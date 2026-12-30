@@ -7,7 +7,7 @@ struct Frame {
     std::vector<uint32_t> px;
     std::array<unsigned,256> hist{};
     Str info, gps;
-    bool gif=false;
+    bool gif=false,opaque=false;
     bool allocate(unsigned x,unsigned y);
     void histogram();
 };

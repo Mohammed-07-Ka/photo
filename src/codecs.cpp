@@ -8,7 +8,12 @@ bool Frame::allocate(unsigned x,unsigned y){
 }
 void Frame::histogram(){
     hist.fill(0);
-    for(auto c:px)++hist[((c&255)*19+((c>>8)&255)*183+((c>>16)&255)*54)>>8];
+    uint32_t mask=0xffffffff;
+    for(auto c:px){
+        mask&=c;
+        ++hist[((c&255)*19+((c>>8)&255)*183+((c>>16)&255)*54)>>8];
+    }
+    opaque=(mask>>24)==255;
 }
 static uint32_t rgba(unsigned r,unsigned g,unsigned b,unsigned a=255){
     return ((a&255)<<24)|((r&255)<<16)|((g&255)<<8)|(b&255);

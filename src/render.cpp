@@ -69,8 +69,19 @@ bool Renderer::process(Picture im,const Edit& e){
         Ptr<ID3D11Texture2D> tex;D3D11_SUBRESOURCE_DATA data{im->px.data(),im->w*4,0};
         TRY(device->CreateTexture2D(&t,&data,&tex));TRY(device->CreateShaderResourceView(tex.Get(),nullptr,&source));current=im;
     }
+    // Opaque, unmodified frames can be sampled directly by D2D. Avoid a second full-size GPU surface.
+    if(im->opaque&&!e.angle&&!e.flipX&&!e.flipY&&!e.width&&e.marks.empty()&&
+       !e.crop.left&&!e.crop.top&&e.crop.right==1&&e.crop.bottom==1&&
+       std::all_of(e.values.begin(),e.values.end(),[](float x){return x==0;})){
+        preview.Reset();output.Reset();view.Reset();
+        Ptr<ID3D11Resource> texture;source->GetResource(&texture);
+        Ptr<IDXGISurface> surface;TRY(texture.As(&surface));
+        auto props=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),96,96);
+        if(SUCCEEDED(dc->CreateBitmapFromDxgiSurface(surface.Get(),&props,&preview)))return true;
+    }
     t.Width=sz.cx;t.Height=sz.cy;t.BindFlags|=D3D11_BIND_RENDER_TARGET;
-    if(!preview||preview->GetPixelSize().width!=t.Width||preview->GetPixelSize().height!=t.Height){
+    if(!output||!preview||preview->GetPixelSize().width!=t.Width||preview->GetPixelSize().height!=t.Height){
         preview.Reset();view.Reset();output.Reset();
         TRY(device->CreateTexture2D(&t,nullptr,&output));
         TRY(device->CreateRenderTargetView(output.Get(),nullptr,&view));
@@ -121,7 +132,7 @@ void Renderer::stroke(const Stroke& m,float x,float y,float W,float H){
     }
 }
 Picture Renderer::readback()try{
-    if(!output)return {};
+    if(!output)return preview?current:Picture{};
     D3D11_TEXTURE2D_DESC t{};output->GetDesc(&t);t.Usage=D3D11_USAGE_STAGING;t.BindFlags=0;t.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
     Ptr<ID3D11Texture2D> staging;
     if(FAILED(device->CreateTexture2D(&t,nullptr,&staging)))return {};
