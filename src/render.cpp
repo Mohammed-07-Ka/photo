@@ -70,7 +70,7 @@ bool Renderer::process(Picture im,const Edit& e){
         TRY(device->CreateTexture2D(&t,&data,&tex));TRY(device->CreateShaderResourceView(tex.Get(),nullptr,&source));current=im;
     }
     // Opaque, unmodified frames can be sampled directly by D2D. Avoid a second full-size GPU surface.
-    if(im->opaque&&!e.angle&&!e.flipX&&!e.flipY&&!e.width&&e.marks.empty()&&
+    if(im->opaque&&!e.sepia&&!e.angle&&!e.flipX&&!e.flipY&&!e.width&&e.marks.empty()&&
        !e.crop.left&&!e.crop.top&&e.crop.right==1&&e.crop.bottom==1&&
        std::all_of(e.values.begin(),e.values.end(),[](float x){return x==0;})){
         preview.Reset();output.Reset();view.Reset();
@@ -100,6 +100,7 @@ bool Renderer::process(Picture im,const Edit& e){
     auto o=uv(0,0),u=uv(1,0),v=uv(0,1);
     float params[20]={u.x-o.x,u.y-o.y,v.x-o.x,v.y-o.y,o.x,o.y,1.f/im->w,1.f/im->h};
     std::copy_n(e.values.begin(),10,params+8);
+    params[18]=e.sepia?1.f:0.f;
     ctx->UpdateSubresource(constants.Get(),0,nullptr,params,0,0);
     ctx->OMSetRenderTargets(1,view.GetAddressOf(),nullptr);
     D3D11_VIEWPORT vp{0,0,float(sz.cx),float(sz.cy),0,1};ctx->RSSetViewports(1,&vp);
@@ -131,10 +132,10 @@ void Renderer::stroke(const Stroke& m,float x,float y,float W,float H){
     else{
         if(m.tool==2)thick*=4;
         for(auto k:m.points){
-            auto b=p(k);
-            if(m.tool==1)dc->FillEllipse(D2D1::Ellipse(b,thick/2,thick/2),brush.Get());
-            if(a.x!=b.x||a.y!=b.y)line(a,b);
-            a=b;
+            auto next=p(k);
+            if(m.tool==1)dc->FillEllipse(D2D1::Ellipse(next,thick/2,thick/2),brush.Get());
+            if(a.x!=next.x||a.y!=next.y)line(a,next);
+            a=next;
         }
     }
 }

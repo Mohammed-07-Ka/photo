@@ -1,4 +1,4 @@
-﻿# Exclude proprietary original Microsoft packages and extracted binaries
+# Exclude proprietary original Microsoft packages and extracted binaries
 /original/
 /analysis/
 /build/
@@ -30,6 +30,7 @@ obj/
 
 # Exclude local sample media
 /samples/
+/screenshots/
 
 # OS metadata
 Thumbs.db

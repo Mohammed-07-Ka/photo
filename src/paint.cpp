@@ -119,7 +119,7 @@ void Viewer::toolbar(Rect area){
         return;
     }
     bool tight=W<790;
-    chip(box(10,tight?38:83),Open,tight?L"":tr(L"Open",L"فتح"));
+    chip(box(10,tight?38.f:83.f),Open,tight?L"":tr(L"Open",L"فتح"));
     float x=tight?50.f:96.f;
     chip(box(x,38),Folder,L"");divider(x+47);x+=58;
     chip(box(x,76),ToggleEdit,tr(L"Edit",L"تحرير"));x+=80;

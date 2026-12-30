@@ -19,7 +19,7 @@ struct Stroke {
 struct Edit {
     std::array<float,11> values{};
     int angle=0;
-    bool flipX=false,flipY=false;
+    bool flipX=false,flipY=false,sepia=false;
     Rect crop{0,0,1,1};
     unsigned width=0,height=0;
     int aspect=0,preset=0;

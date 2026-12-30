@@ -33,11 +33,27 @@ int wmain(int argc,wchar_t** argv){
         CHECK(save(data,dest,dest,true,false));
         CHECK(DeleteFileW(dest.c_str()));
     }
-    for(int i=1;i<argc;i++){
+    bool fixtures=argc>1&&Str(argv[1])==L"--fixtures";
+    for(int i=fixtures?2:1;i<argc;i++){
         auto image=decode(argv[i]);
         CHECK(image&&image->w&&image->h&&!image->px.empty());
+        if(fixtures&&name(argv[i])==L"test.jpg"){
+            CHECK(image->w==8&&image->h==8);
+            CHECK(image->info.find(L"Test camera")!=Str::npos&&image->info.find(L"200")!=Str::npos);
+            CHECK(image->gps==L"12.500000N  34.250000E");
+            for(auto file:{L"copy-keep.jpg",L"copy-clean.jpg",L"copy-clean.png"}){
+                Str dest=join(parent(argv[i]),file);
+                bool keep=Str(file)==L"copy-keep.jpg";
+                CHECK(save(*image,argv[i],dest,false,keep));
+                CHECK(!save(*image,argv[i],dest,false,keep));
+                auto saved=decode(dest);
+                CHECK(saved&&saved->w==8&&saved->h==8);
+                CHECK(keep?(saved->info==image->info&&saved->gps==image->gps):(saved->info.empty()&&saved->gps.empty()));
+            }
+        }
         auto thumb=decode(argv[i],0,160);
         CHECK(thumb&&thumb->w<=160&&thumb->h<=160);
+        if(fixtures&&(name(argv[i])==L"test.gif"||name(argv[i])==L"test.tiff"))CHECK(image->count==2);
         if(image->count>1){
             auto second=decode(argv[i],1,0,false,image);
             CHECK(second&&second->px!=image->px);

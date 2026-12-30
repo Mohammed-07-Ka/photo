@@ -15,6 +15,7 @@ enum Action {
     ZoomBar,SaveOptions,CancelEdit,InkSize,PauseIcon,CloseIcon,ChevronDown,LeftIcon,RightIcon,
     TabCrop,TabAdjust,TabFilter,TabMarkup, Adjust=100,Ratio=150,Tool=170,Filter=190,Swatch=210,Thumb=1000
 };
+inline constexpr int filterCount=8;
 inline constexpr unsigned penColors[]={0xec444b,0xff932f,0xffda37,0x32bc79,0x2589ff,0x9964ef,0xffffff,0x171717};
 inline constexpr float aspects[]={0,1,16.f/9,9.f/16,4.f/3,1.5f,1.25f,1};
 void setPreset(Edit& e,int preset);
@@ -54,7 +55,7 @@ struct Viewer {
     std::map<int,Ptr<IDWriteTextFormat>> fonts;
     std::map<int,Ptr<ID2D1PathGeometry>> icons;
     Ptr<ID2D1StrokeStyle> roundPen;
-    std::array<Ptr<ID2D1Bitmap>,5> cards;
+    std::array<Ptr<ID2D1Bitmap>,filterCount> cards;
     Str tr(const wchar_t* en,const wchar_t* arabic)const{return ar?arabic:en;}
     int dir()const{return ar?-1:1;}
     void redraw(){InvalidateRect(win,nullptr,FALSE);}

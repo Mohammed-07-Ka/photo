@@ -22,12 +22,22 @@ jobs:
           ctest --test-dir build --no-tests=error --output-on-failure || exit /b 1
           cmake --install build --prefix dist --component Viewer || exit /b 1
           dumpbin /imports dist\LocalPhotos.exe > imports.txt || exit /b 1
+      - name: Intel D3D11 smoke test when available
+        run: |
+          $test = Start-Process -FilePath dist/LocalPhotos.exe -ArgumentList '--test-hardware' -WindowStyle Hidden -Wait -PassThru
+          if ($test.ExitCode -eq 16) {
+            Write-Host '::notice::No Intel adapter on this runner. Run --test-hardware on the target laptop.'
+          } elseif ($test.ExitCode -ne 0) { throw "GPU test failed ($($test.ExitCode))" }
+          else { Write-Host 'Intel D3D11 passed' }
       - name: Verify release and packed bytes
         run: |
           Compress-Archive -Path dist/* -DestinationPath LocalPhotos-x64.zip
           .\build-venv\Scripts\python.exe tests/privacy.py dist LocalPhotos-x64.zip --msvc > privacy.txt
           if ($LASTEXITCODE) { Get-Content privacy.txt; exit 1 }
           (Get-FileHash LocalPhotos-x64.zip).Hash | Set-Content LocalPhotos-x64.sha256
+          Get-FileHash LocalPhotos-x64.zip,dist/LocalPhotos.exe | ForEach-Object {
+            "$($_.Hash.ToLowerInvariant())  $(Split-Path -Leaf $_.Path)"
+          } | Set-Content SHA256SUMS.txt -Encoding ascii
           Get-Content privacy.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -37,5 +47,46 @@ jobs:
           path: |
             LocalPhotos-x64.zip
             LocalPhotos-x64.sha256
+            SHA256SUMS.txt
             imports.txt
             privacy.txt
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.0.0'
+    needs: privacy-x64
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Publish the verified Windows x64 archive
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh run download $env:GITHUB_RUN_ID --name LocalPhotos-x64
+          if ($LASTEXITCODE) { throw 'Build download failed' }
+          Expand-Archive LocalPhotos-x64.zip -DestinationPath verified
+          $expected = Get-Content SHA256SUMS.txt
+          foreach ($path in 'LocalPhotos-x64.zip','verified/LocalPhotos.exe') {
+            $digest = (Get-FileHash $path).Hash.ToLowerInvariant()
+            if ($expected -cnotcontains "$digest  $(Split-Path -Leaf $path)") { throw "Hash mismatch for $path" }
+          }
+          @'
+          Local Photos v1.0.0 for Windows x64 (AVX2)
+
+          Extract LocalPhotos-x64.zip and open LocalPhotos.exe. Registration is optional.
+
+          - Native Windows viewer with local editing, filmstrip, EXIF and histogram.
+          - Eight GPU filter previews including Sepia, Vintage and Matte. Arabic and English layouts.
+          - Save a PNG or JPEG copy. JPEG metadata retention is opt-in.
+          - No updater, account, cloud integration or runtime downloads.
+
+          Compare the archive and extracted executable with SHA256SUMS.txt. RAW, HEIC and AVIF require local codecs. Windows 11 and all camera models have not been verified.
+          '@ | Set-Content notes.md -Encoding utf8
+          gh release create v1.0.0 LocalPhotos-x64.zip SHA256SUMS.txt --verify-tag --title "Local Photos v1.0.0" --notes-file notes.md
+          if ($LASTEXITCODE) { throw 'Release publishing failed' }
+          gh release view v1.0.0 --json tagName,url,isDraft,assets

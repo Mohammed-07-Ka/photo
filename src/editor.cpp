@@ -1,13 +1,17 @@
 #include "viewer.h"
 namespace lp {
 void setPreset(Edit& e,int preset){
-    e.preset=preset;
+    e.preset=preset;e.sepia=preset==5;
     std::fill_n(e.values.begin(),10,0.f);
     switch(preset){
     case 1:e.values[5]=-1;e.values[2]=.2f;break;
     case 2:e.values[6]=.55f;e.values[0]=.1f;break;
     case 3:e.values[6]=-.45f;e.values[2]=.12f;break;
     case 4:e.values[5]=.48f;e.values[2]=.18f;e.values[8]=.1f;break;
+    case 6: // Vintage: reduce contrast, lift blacks and warm midtones.
+        e.values[2]=-.14f;e.values[4]=.035f;e.values[5]=-.17f;e.values[6]=.17f;break;
+    case 7: // Matte: soften both ends of the tone curve.
+        e.values[3]=-.18f;e.values[4]=.24f;e.values[5]=-.08f;break;
     }
 }
 // Render only on entering Filters or changing geometry. Keep the small surfaces,
@@ -15,10 +19,10 @@ void setPreset(Edit& e,int preset){
 void Viewer::filterCards(){
     Edit e=edit;
     auto s=e.size(*photo);
-    float scale=256.f/std::max(s.cx,s.cy);
-    e.width=std::max(1L,std::lround(scale*s.cx));
-    e.height=std::max(1L,std::lround(scale*s.cy));
-    for(int i=0;i<5;i++){
+    float cardScale=256.f/std::max(s.cx,s.cy);
+    e.width=std::max(1L,std::lround(cardScale*s.cx));
+    e.height=std::max(1L,std::lround(cardScale*s.cy));
+    for(int i=0;i<filterCount;i++){
         setPreset(e,i);
         if(!gpu.process(photo,e))break;
         cards[i]=gpu.preview;
@@ -163,19 +167,21 @@ void Viewer::drawSide(Rect area){
         }
         label(box(pad,y,B,24),num(s.cx)+L" × "+num(s.cy)+L" px",sub,13);
     }else if(tab==TabFilter){
-        const Str names[]={tr(L"Natural",L"طبيعي"),tr(L"Noir",L"أبيض وأسود"),tr(L"Warm",L"دافئ"),tr(L"Cool",L"بارد"),tr(L"Vivid",L"زاهٍ")};
-        float cell=(B+12)/2,h=std::min(143.f,(H-84)/3);
-        for(int i=0;i<5;i++){
-            float x=pad+i%2*cell,y=78+i/2*h;
-            unsigned c=tile(box(x,y,cell-12,h-8),Filter+i,edit.preset==i);
-            Rect r=box(x+5,y+5,cell-22,h-42);
+        const Str names[]={tr(L"Natural",L"طبيعي"),tr(L"Noir",L"أبيض وأسود"),tr(L"Warm",L"دافئ"),tr(L"Cool",L"بارد"),tr(L"Vivid",L"زاهٍ"),
+            tr(L"Sepia",L"سيبيا"),tr(L"Vintage",L"عتيق"),tr(L"Matte",L"مطفأ")};
+        static_assert(std::size(names)==filterCount);
+        float cell=(B+12)/2,h=std::min(120.f,(H-78)/4);
+        for(int i=0;i<filterCount;i++){
+            float x=pad+i%2*cell,y=73+i/2*h;
+            unsigned c=tile(box(x,y,cell-12,h-5),Filter+i,edit.preset==i);
+            Rect r=box(x+5,y+4,cell-22,h-33);
             if(cards[i]){
                 auto s=cards[i]->GetSize();
                 float k=std::min(width(r)/s.width,height(r)/s.height);
                 float a=(r.left+r.right-k*s.width)/2,b=(r.top+r.bottom-k*s.height)/2;
                 gpu.dc->DrawBitmap(cards[i].Get(),D2D1::RectF(a,b,a+k*s.width,b+k*s.height));
             }
-            label(box(x,y+h-37,cell-12,27),names[i],c,13);
+            label(box(x,y+h-29,cell-12,23),names[i],c,13);
         }
     }else{
         float gap=std::clamp((H-355)/6,3.f,18.f);

@@ -114,7 +114,7 @@ void Viewer::command(int id){
     if(id>=Tool&&id<=Tool+6){tool=id-Tool;compare=false;refresh=true;redraw();return;}
     if(id>=Swatch&&id<Swatch+8){inkColor=id-Swatch;if(tool==6)tool=1;redraw();return;}
     if(id>=Ratio&&id<Ratio+8){if(compare){compare=false;refresh=true;paint();}chooseRatio(id-Ratio);return;}
-    if(id>=Filter&&id<=Filter+4){record();setPreset(edit,id-Filter);return;}
+    if(id>=Filter&&id<Filter+filterCount){record();setPreset(edit,id-Filter);return;}
     switch(id){
     case SaveOptions:popup(id);return;
     case CancelEdit:

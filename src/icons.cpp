@@ -5,17 +5,17 @@ namespace lp {
 // stay cached across paints; only the final transform depends on monitor DPI.
 void Viewer::icon(Rect box,int id,unsigned color,float size){
     auto dc=gpu.dc.Get();
-    auto& path=icons[id];
-    if(!path){
+    auto& geometry=icons[id];
+    if(!geometry){
         Ptr<ID2D1Factory> factory;dc->GetFactory(&factory);
         if(!roundPen){
             constexpr auto cap=D2D1_CAP_STYLE_ROUND;
             auto style=D2D1::StrokeStyleProperties(cap,cap,cap,D2D1_LINE_JOIN_ROUND);
             factory->CreateStrokeStyle(style,nullptr,0,&roundPen);
         }
-        if(FAILED(factory->CreatePathGeometry(&path)))return;
+        if(FAILED(factory->CreatePathGeometry(&geometry)))return;
         Ptr<ID2D1GeometrySink> s;
-        if(FAILED(path->Open(&s))){path.Reset();return;}
+        if(FAILED(geometry->Open(&s))){geometry.Reset();return;}
         auto start=[&](Point a){s->BeginFigure(a,D2D1_FIGURE_BEGIN_HOLLOW);};
         auto end=[&]{s->EndFigure(D2D1_FIGURE_END_OPEN);};
         auto poly=[&](std::initializer_list<Point> p){
@@ -88,14 +88,14 @@ void Viewer::icon(Rect box,int id,unsigned color,float size){
         case Language:arc(10,10,8);poly({{2,10},{18,10}});start({10,2});
             s->AddBezier(D2D1::BezierSegment({5,5},{5,15},{10,18}));s->AddBezier(D2D1::BezierSegment({15,15},{15,5},{10,2}));end();break;
         }
-        if(FAILED(s->Close())){path.Reset();return;}
+        if(FAILED(s->Close())){geometry.Reset();return;}
     }
     float k=size*dpi/20.f;
     float x=roundf((box.left+box.right)*.5f),y=roundf((box.top+box.bottom)*.5f);
     D2D1_MATRIX_3X2_F old;dc->GetTransform(&old);
     dc->SetTransform(D2D1::Matrix3x2F(k,0,0,k,x-10*k,y-10*k));
     gpu.brush->SetColor(D2D1::ColorF(color));
-    dc->DrawGeometry(path.Get(),gpu.brush.Get(),1.5f*dpi/k,roundPen.Get());
+    dc->DrawGeometry(geometry.Get(),gpu.brush.Get(),1.5f*dpi/k,roundPen.Get());
     dc->SetTransform(old);
 }
 }

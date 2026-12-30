@@ -153,7 +153,7 @@ LRESULT Viewer::event(UINT m,WPARAM a,LPARAM b){
     case WM_LBUTTONDOWN:mouseDown(p);return 0;
     case WM_LBUTTONUP:mouseUp(p);return 0;
     case WM_CAPTURECHANGED:if(drag||pressed){drag=pressed=0;redraw();}return 0;
-    case WM_LBUTTONDBLCLK:if(inside(stage,p)&&!tool&&!cropping()&&!hover)zoomTo(zoom==1?0:1,p);else mouseDown(p);return 0;
+    case WM_LBUTTONDBLCLK:if(inside(stage,p)&&!tool&&!cropping()&&!hover)zoomTo(zoom==1?0.f:1.f,p);else mouseDown(p);return 0;
     case WM_CONTEXTMENU:command(More);return 0;
     case WM_MOUSEWHEEL:{
         POINT pos{LONG(p.x),LONG(p.y)};ScreenToClient(win,&pos);p={float(pos.x),float(pos.y)};
@@ -208,8 +208,9 @@ static int run(HINSTANCE inst,PWSTR cmd,int show){
     if(!wcscmp(cmd,L"--test-warp")||!wcscmp(cmd,L"--test-hardware")){
         int code=smoke(hwnd,!wcscmp(cmd,L"--test-warp"));DestroyWindow(hwnd);return code;
     }
-    if(!v.gpu.init(hwnd)){v.gpu=Renderer{};if(!v.gpu.init(hwnd,true))return 3;}
-    if(!wcscmp(cmd,L"--test-view")){
+    const bool testWarpView=!wcscmp(cmd,L"--test-view-warp");
+    if(!v.gpu.init(hwnd,testWarpView)){v.gpu=Renderer{};if(!v.gpu.init(hwnd,true))return 3;}
+    if(testWarpView||!wcscmp(cmd,L"--test-view")){
         int code=viewerTest(v);DestroyWindow(hwnd);return code;
     }
     v.primary.start(hwnd);v.secondary.start(hwnd);v.palette();DragAcceptFiles(hwnd,TRUE);

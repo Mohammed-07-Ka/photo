@@ -1,6 +1,28 @@
 1 24 "app.manifest"
 #include <windows.h>
 101 ICON "../assets/LocalPhotos.ico"
+1 VERSIONINFO
+ FILEVERSION 1,0,0,0
+ PRODUCTVERSION 1,0,0,0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904B0"
+  BEGIN
+   VALUE "FileDescription", "Local Photos\0"
+   VALUE "FileVersion", "1.0.0\0"
+   VALUE "ProductName", "Local Photos\0"
+   VALUE "ProductVersion", "1.0.0\0"
+   VALUE "OriginalFilename", "LocalPhotos.exe\0"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x409, 1200
+ END
+END
 201 DIALOGEX 0,0,310,235
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
 CAPTION "Local Photos"

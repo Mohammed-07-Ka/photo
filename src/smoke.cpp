@@ -97,5 +97,40 @@ int viewerTest(Viewer& v){
         v.command(Undo);v.command(Undo);v.command(Undo);v.command(ToggleEdit);
         if(v.changed()||v.compare||v.panel)return 36;
     }
+    v.command(ToggleEdit);v.command(TabFilter);v.paint();
+    int tiles=0;
+    for(auto& hit:v.hits)if(hit.id>=Filter&&hit.id<Filter+8)++tiles;
+    if(tiles!=8||!verify())return 37;
+    // Test tones include neutral gray, black, white and a blue midtone.
+    for(unsigned i=0;i<v.photo->px.size();++i){
+        constexpr unsigned colors[]={0xff808080,0xff000000,0xffffffff,0xff4060b0};
+        v.photo->px[i]=colors[(i%960)/240];
+    }
+    v.gpu.clear();v.cards={};v.refresh=true;v.paint();
+    auto matches=[&](const Picture& expected){
+        auto actual=v.gpu.readback();return actual&&actual->px==expected->px;
+    };
+    std::set<unsigned> outputs;
+    for(int i=0;i<8;i++){
+        v.command(Filter+i);v.paint();
+        auto im=v.gpu.readback();if(!im)return 38;
+        unsigned gray=im->px[100],black=im->px[300]&255,white=im->px[600]&255;
+        if(!outputs.insert(im->px[850]).second)return 39;
+        if(!i&&im->px!=v.photo->px)return 40;
+        if(i==5&&!(((gray>>16)&255)>((gray>>8)&255)&&((gray>>8)&255)>(gray&255)))return 41;
+        if(i==6&&(!black||white>=255||((gray>>16)&255)<=(gray&255)))return 42;
+        if(i==7&&(!black||white>=255))return 43;
+        if(i>=5){
+            v.command(Undo);v.paint();
+            auto previous=v.gpu.readback();if(!previous||previous->px==im->px)return 44;
+            v.command(Redo);v.paint();
+            if(!matches(im))return 45;
+            v.command(Compare);v.paint();
+            if(!matches(v.photo))return 46;
+            v.command(Compare);v.command(Reset);v.paint();
+            if(!matches(v.photo))return 47;
+            v.command(Undo);
+        }
+    }
     return 0;
 }
