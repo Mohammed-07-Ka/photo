@@ -1,6 +1,7 @@
 #include "viewer.h"
 using namespace lp;
 int smoke(HWND,bool);
+int viewerTest(Viewer&);
 namespace lp {
 void Viewer::adjust(Point p){
     float k=std::clamp((p.x-slider.left)/width(slider),0.f,1.f);
@@ -158,12 +159,11 @@ LRESULT Viewer::event(UINT m,WPARAM a,LPARAM b){
         if(!busy&&!paused&&a==2&&slides&&files.size()>1)move((index+1)%int(files.size()));
         return 0;
     case ready:{
-        std::unique_ptr<Done> fn(reinterpret_cast<Done*>(b));if(!shut)(*fn)();return 0;
+        if(!shut){primary.deliver();secondary.deliver();}return 0;
     }
     case WM_CLOSE:if(abandon())DestroyWindow(win);return 0;
     case WM_DESTROY:{
         shut=true;schedule();primary.stop();secondary.stop();
-        MSG msg{};while(PeekMessageW(&msg,win,ready,ready,PM_REMOVE))delete reinterpret_cast<Done*>(msg.lParam);
         PostQuitMessage(0);return 0;
     }
     }
@@ -192,6 +192,9 @@ static int run(HINSTANCE inst,PWSTR cmd,int show){
         int code=smoke(hwnd,!wcscmp(cmd,L"--test-warp"));DestroyWindow(hwnd);return code;
     }
     if(!v.gpu.init(hwnd)){v.gpu=Renderer{};if(!v.gpu.init(hwnd,true))return 3;}
+    if(!wcscmp(cmd,L"--test-view")){
+        int code=viewerTest(v);DestroyWindow(hwnd);return code;
+    }
     v.primary.start(hwnd);v.secondary.start(hwnd);v.palette();DragAcceptFiles(hwnd,TRUE);
     ShowWindow(hwnd,show);UpdateWindow(hwnd);
     int count=0;auto args=CommandLineToArgvW(GetCommandLineW(),&count);

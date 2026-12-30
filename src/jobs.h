@@ -13,6 +13,7 @@ struct Worker {
     std::mutex mu;
     std::condition_variable cv;
     std::deque<std::function<Done()>> tasks;
+    std::deque<Done> results;
     std::atomic_uint epoch{};
     HWND hwnd=nullptr;
     bool quit=false;
@@ -31,8 +32,11 @@ struct Worker {
                 try{
                     auto done=run();
                     if(done&&epoch==id){
-                        auto delivery=std::make_unique<Done>([this,id,fn=std::move(done)]{if(epoch==id)fn();});
-                        if(PostMessageW(hwnd,ready,0,reinterpret_cast<LPARAM>(delivery.get())))delivery.release();
+                        std::lock_guard guard(mu);
+                        if(!quit&&epoch==id){
+                            results.emplace_back([this,id,fn=std::move(done)]{if(epoch==id)fn();});
+                            PostMessageW(hwnd,ready,0,0);
+                        }
                     }
                 }catch(const std::bad_alloc&){}
             }
@@ -42,7 +46,12 @@ struct Worker {
     void add(std::function<Done()> run){
         std::lock_guard lock(mu);tasks.push_back(std::move(run));cv.notify_one();
     }
-    void cancel(){std::lock_guard lock(mu);++epoch;tasks.clear();}
+    void deliver(){
+        std::deque<Done> items;
+        {std::lock_guard lock(mu);items.swap(results);}
+        for(auto& f:items)f();
+    }
+    void cancel(){std::lock_guard lock(mu);++epoch;tasks.clear();results.clear();}
     void stop(){
         {std::lock_guard lock(mu);++epoch;quit=true;tasks.clear();cv.notify_one();}
         if(thread.joinable())thread.join();

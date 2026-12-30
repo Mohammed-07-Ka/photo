@@ -4,7 +4,7 @@
 #include <cstdio>
 using namespace lp;
 #define CHECK(x) do{if(!(x)){fprintf(stderr,"Failed at %d: %s\n",__LINE__,#x);return 1;}}while(false)
-int wmain(){
+int wmain(int argc,wchar_t** argv){
     for(auto bad:{L"\\\\host\\share",L"//host/share",L"\\\\?\\C:\\test",L"https://host",L"C:\\..\\test",L"C:\\file:stream",L"..\\file"})
         CHECK(!local(bad));
     for(auto n:{L".",L"nul.jpg",L"CON",L"COM1.foo",L"AUX ",L"abc\\foo",L"test:123",L"a."})CHECK(!validName(n));
@@ -28,8 +28,17 @@ int wmain(){
         CHECK(!save(data,path,dest,false,false));
         auto p=decode(dest);
         CHECK(p&&p->w==2&&p->h==1&&((p->px[0]>>8)&255)>240);
-        CHECK(decode(dest,0,1)->w==1);
+        auto smallPic=decode(dest,0,1);
+        CHECK(smallPic&&smallPic->w==1);
+        CHECK(save(data,dest,dest,true,false));
         CHECK(DeleteFileW(dest.c_str()));
+    }
+    for(int i=1;i<argc;i++){
+        auto image=decode(argv[i]);
+        CHECK(image&&image->w&&image->h&&!image->px.empty());
+        auto thumb=decode(argv[i],0,160);
+        CHECK(thumb&&thumb->w<=160&&thumb->h<=160);
+        printf("%ux%u (%u frames), thumb %ux%u\n",image->w,image->h,image->count,thumb->w,thumb->h);
     }
     CoUninitialize();
     return 0;

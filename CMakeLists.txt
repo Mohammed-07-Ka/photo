@@ -35,6 +35,7 @@ install(FILES "${webp_SOURCE_DIR}/COPYING" "${webp_SOURCE_DIR}/PATENTS" DESTINAT
 install(FILES scripts/register.ps1 DESTINATION . COMPONENT Viewer)
 enable_testing()
 add_test(NAME render-warp COMMAND LocalPhotos --test-warp)
+add_test(NAME viewer-dpi COMMAND LocalPhotos --test-view)
 add_executable(unit tests/unit.cpp)
 target_link_libraries(unit PRIVATE core)
 add_test(NAME local-files COMMAND unit)

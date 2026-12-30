@@ -15,8 +15,9 @@ jobs:
         run: |
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%i"
           call "%VS%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 || exit /b 1
-          python -m pip install --require-hashes -r tests/requirements.txt || exit /b 1
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl || exit /b 1
+          python -m venv build-venv || exit /b 1
+          build-venv\Scripts\python.exe -m pip install --require-hashes -r tests/requirements.txt || exit /b 1
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DPython3_EXECUTABLE=%CD%\build-venv\Scripts\python.exe" || exit /b 1
           cmake --build build --target LocalPhotos unit -j 4 -- -k 0 || exit /b 1
           ctest --test-dir build --no-tests=error --output-on-failure || exit /b 1
           cmake --install build --prefix dist --component Viewer || exit /b 1
@@ -24,7 +25,7 @@ jobs:
       - name: Verify release and packed bytes
         run: |
           Compress-Archive -Path dist/* -DestinationPath LocalPhotos-x64.zip
-          python tests/privacy.py dist LocalPhotos-x64.zip > privacy.txt
+          .\build-venv\Scripts\python.exe tests/privacy.py dist LocalPhotos-x64.zip > privacy.txt
           if ($LASTEXITCODE) { Get-Content privacy.txt; exit 1 }
           (Get-FileHash LocalPhotos-x64.zip).Hash | Set-Content LocalPhotos-x64.sha256
           Get-Content privacy.txt
