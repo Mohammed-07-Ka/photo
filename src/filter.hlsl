@@ -23,6 +23,8 @@ float4 ps(float4 pos:SV_POSITION,float2 uv:TEXCOORD0):SV_TARGET {
     }
     float3 weights=float3(0.2126,0.7152,0.0722);
     float y=saturate(dot(c,weights));
+    // Sepia print with a neutral black point and soft highlights.
+    if(detail.z>0) c=y*float3(1.20,1.02,0.78)+y*y*float3(-0.20,-0.05,0.08);
     c=(c*exp2(light.y*2)-0.5)*(1+light.z)+0.5+light.x*0.5;
     c+=0.5*(light.w*y*y+color.x*(1-y)*(1-y));
     c=lerp(dot(c,weights).xxx,c,1+color.y);
