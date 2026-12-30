@@ -52,9 +52,10 @@ def scan(files):
             rows=imports(data)
             for idx,item in rows: print(idx,item)
             baseline=Path(__file__).with_name("msvc-imports.txt")
-            if baseline.exists():
+            if "--msvc" in sys.argv:
                 extra={item.lower() for _,item in rows}-set(baseline.read_text().splitlines())
                 require(not extra, f"unreviewed imports {extra}")
+                verify_dumpbin(rows)
         else:
             require(not data.startswith((b"MZ",b"PK")),name)
         if name.endswith((".exe",".ps1")):
@@ -63,6 +64,25 @@ def scan(files):
                     payload=data.lower().replace(b"https://github.com/llvm/llvm-project.git ",b"")
                     require(token.encode(enc) not in payload,name+" "+token)
     return {k:hashlib.sha256(v).hexdigest() for k,v in files.items()}
+
+def verify_dumpbin(rows):
+    output=Path("imports.txt").read_text(errors="replace").lower()
+    for _,sym in rows:
+        lib=sym.split("!")[0]
+        suffix=".drv" if lib=="winspool" else ".dll"
+        require(lib+suffix in output,"DUMPBIN mismatch "+lib)
+
+def audit_sources():
+    # A CRT may require dynamic loading. Explicit calls in our application are not allowed.
+    project=Path(__file__).resolve().parent.parent
+    for p in [*(project/"src").glob("*"),project/"scripts"/"register.ps1",project/"CMakeLists.txt"]:
+        if p.name=="app.manifest": continue
+        text=p.read_text(encoding="utf-8")
+        if p.name=="local.cpp":
+            # Only the explicit rejected directory components may mention cloud products.
+            text=text.replace('L"OneDrive"','').replace('L"OneDrive - "','')
+        marker=re.search(r"\b(?:GetProcAddress|LoadLibrary\w*|WinHttp\w*|InternetOpen\w*|ShellExecute\w*|CreateProcess\w*|GetSystemFirmwareTable|CfHydratePlaceholder|EventWrite\w*|TraceLogging\w*|URLDownload\w*|GetAddrInfo\w*|DirectML|ONNX\w*|OneDrive|WebView2\w*|OpenProcess|Invoke-WebRequest|Start-Process)\b",text,re.I)
+        require(not marker,f"{p.name} forbidden source reference: {marker and marker.group()}")
 
 def test(exe):
     require(export_names("d2d1.dll").get(1)=="D2D1CreateFactory","D2D1 ordinal mismatch")
@@ -75,6 +95,10 @@ def test(exe):
         raise AssertionError(dll)
     data=Path(exe).read_bytes()
     imports(data)
+    for path in ("unknown.dll","hidden.onnxe","payload.png"):
+        try: scan({path:data})
+        except ValueError: continue
+        raise AssertionError(path)
     for bad in [b"MZ",data[:100],re.sub(b"kernel32.dll",b"wininet.dll\x00",data,flags=re.I)]:
         try: imports(bad)
         except (ValueError,pefile.PEFormatError): continue
@@ -85,6 +109,7 @@ if __name__=="__main__":
     if sys.argv[1]=="--test":
         test(sys.argv[2])
     else:
+        audit_sources()
         root=Path(sys.argv[1])
         src={p.relative_to(root).as_posix().lower():p.read_bytes() for p in root.rglob("*") if p.is_file()}
         hashes=scan(src)

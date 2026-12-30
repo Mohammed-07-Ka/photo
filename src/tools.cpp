@@ -92,17 +92,49 @@ Str input(HWND owner,const Str& title,Str value,bool ar,int browse){
     RemovePropW(owner,L"LocalPromptTitle");
     return r==1?p.value:Str{};
 }
+// The shell may propose permanent deletion for large files or disabled bins.
+// Veto that operation before it starts, even after the app's confirmation.
+class RecycleOnly final:public IFileOperationProgressSink {
+    LONG refs=1;
+    using Item=IShellItem*;
+public:
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id,void** out)override{
+        if(!out)return E_POINTER;
+        *out=nullptr;
+        if(id!=IID_IUnknown&&id!=IID_IFileOperationProgressSink)return E_NOINTERFACE;
+        *out=static_cast<IFileOperationProgressSink*>(this);AddRef();return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef()override{return InterlockedIncrement(&refs);}
+    ULONG STDMETHODCALLTYPE Release()override{auto n=InterlockedDecrement(&refs);if(!n)delete this;return n;}
+    HRESULT STDMETHODCALLTYPE PreDeleteItem(DWORD flags,Item)override{return flags&TSF_DELETE_RECYCLE_IF_POSSIBLE?S_OK:E_ABORT;}
+    HRESULT STDMETHODCALLTYPE PostDeleteItem(DWORD,Item,HRESULT hr,Item)override{return hr;}
+    HRESULT STDMETHODCALLTYPE StartOperations()override{return S_OK;}
+    HRESULT STDMETHODCALLTYPE FinishOperations(HRESULT)override{return S_OK;}
+    HRESULT STDMETHODCALLTYPE PreRenameItem(DWORD,Item,LPCWSTR)override{return E_ABORT;}
+    HRESULT STDMETHODCALLTYPE PostRenameItem(DWORD,Item,LPCWSTR,HRESULT,Item)override{return S_OK;}
+    HRESULT STDMETHODCALLTYPE PreMoveItem(DWORD,Item,Item,LPCWSTR)override{return E_ABORT;}
+    HRESULT STDMETHODCALLTYPE PostMoveItem(DWORD,Item,Item,LPCWSTR,HRESULT,Item)override{return S_OK;}
+    HRESULT STDMETHODCALLTYPE PreCopyItem(DWORD,Item,Item,LPCWSTR)override{return E_ABORT;}
+    HRESULT STDMETHODCALLTYPE PostCopyItem(DWORD,Item,Item,LPCWSTR,HRESULT,Item)override{return S_OK;}
+    HRESULT STDMETHODCALLTYPE PreNewItem(DWORD,Item,LPCWSTR)override{return E_ABORT;}
+    HRESULT STDMETHODCALLTYPE PostNewItem(DWORD,Item,LPCWSTR,LPCWSTR,DWORD,HRESULT,Item)override{return S_OK;}
+    HRESULT STDMETHODCALLTYPE UpdateProgress(UINT,UINT)override{return S_OK;}
+    HRESULT STDMETHODCALLTYPE ResetTimer()override{return S_OK;}
+    HRESULT STDMETHODCALLTYPE PauseTimer()override{return S_OK;}
+    HRESULT STDMETHODCALLTYPE ResumeTimer()override{return S_OK;}
+};
 bool recycle(HWND owner,const Str& file){
-    if(!local(file))return false;
+    if(!local(file)||GetDriveTypeW(file.substr(0,3).c_str())!=DRIVE_FIXED)return false;
     IFileOperation* op=nullptr;IShellItem* item=nullptr;BOOL abort=TRUE;
     if(FAILED(CoCreateInstance(CLSID_FileOperation,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&op))))return false;
     op->SetOwnerWindow(owner);
     // FOFX_RECYCLEONDELETE, no fallback to an explicit permanent delete.
+    auto sink=new RecycleOnly;
     bool ok=SUCCEEDED(op->SetOperationFlags(0x00080000|FOF_ALLOWUNDO|FOF_WANTNUKEWARNING))&&
         SUCCEEDED(SHCreateItemFromParsingName(file.c_str(),nullptr,IID_PPV_ARGS(&item)))&&
-        SUCCEEDED(op->DeleteItem(item,nullptr))&&SUCCEEDED(op->PerformOperations())&&
+        SUCCEEDED(op->DeleteItem(item,sink))&&SUCCEEDED(op->PerformOperations())&&
         SUCCEEDED(op->GetAnyOperationsAborted(&abort))&&!abort;
-    if(item)item->Release();op->Release();return ok;
+    if(item)item->Release();op->Release();sink->Release();return ok;
 }
 bool explore(const Str& p){
     if(!local(p))return false;

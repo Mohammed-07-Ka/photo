@@ -143,7 +143,7 @@ LRESULT Viewer::event(UINT m,WPARAM a,LPARAM b){
         int delta=GET_WHEEL_DELTA_WPARAM(a);
         if(!full&&strip&&p.y>=stage.bottom&&p.y<gpu.h-46*dpi){
             first=std::max(0,first-(delta>0?2:-2));redraw();
-        }else zoomTo(scale*powf(1.25f,delta/120.f),p);
+        }else zoomTo(scale*powf(1.25f,float(delta)/120.f),p);
         return 0;
     }
     case WM_KEYDOWN:key(UINT(a));return 0;

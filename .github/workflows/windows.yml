@@ -25,7 +25,7 @@ jobs:
       - name: Verify release and packed bytes
         run: |
           Compress-Archive -Path dist/* -DestinationPath LocalPhotos-x64.zip
-          .\build-venv\Scripts\python.exe tests/privacy.py dist LocalPhotos-x64.zip > privacy.txt
+          .\build-venv\Scripts\python.exe tests/privacy.py dist LocalPhotos-x64.zip --msvc > privacy.txt
           if ($LASTEXITCODE) { Get-Content privacy.txt; exit 1 }
           (Get-FileHash LocalPhotos-x64.zip).Hash | Set-Content LocalPhotos-x64.sha256
           Get-Content privacy.txt

@@ -8,11 +8,14 @@ struct Frame {
     std::array<unsigned,256> hist{};
     Str info, gps;
     bool gif=false,opaque=false;
+    UINT gifIndex=0,disposal=0,left=0,top=0,frameW=0,frameH=0;
+    uint64_t modified=0;
+    std::vector<uint32_t> restore;
     bool allocate(unsigned x,unsigned y);
     void histogram();
 };
 using Picture=std::shared_ptr<Frame>;
-Picture decode(const Str& path,unsigned index=0,unsigned maxEdge=0,bool dimensionsOnly=false);
+Picture decode(const Str& path,unsigned index=0,unsigned maxEdge=0,bool dimensionsOnly=false,Picture previous={});
 bool save(const Frame& image,const Str& source,const Str& dest,bool replace,bool keepExif);
 bool rawDecode(const unsigned char* data,size_t size, const Str& type,Frame& out);
 }

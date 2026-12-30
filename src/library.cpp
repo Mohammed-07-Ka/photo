@@ -60,9 +60,9 @@ void Viewer::load(unsigned part,bool animate){
         }
         redraw();schedule();
     };
-    if(!part&&path==lastPath&&last){done(last);return;}
-    primary.add([done,file=path,part]()->Done{
-        auto p=decode(file,part);return [done,p]{done(p);};
+    if(!part&&path==lastPath&&last&&local(path)){done(last);return;}
+    primary.add([done,file=path,part,prior=animate?photo:Picture{}]()->Done{
+        auto p=decode(file,part,0,false,prior);return [done,p]{done(p);};
     });redraw();
 }
 void Viewer::move(int to){

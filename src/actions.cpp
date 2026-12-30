@@ -163,7 +163,7 @@ void Viewer::command(int id){
         auto str=input(win,tr(L"Width x height",L"العرض × الارتفاع"),num(s.cx)+L" x "+num(s.cy),ar);
         if(str.empty())break;
         unsigned x=0,y=0;
-        if(swscanf(str.c_str(),L"%u x %u",&x,&y)!=2||!x||!y||x>16384||y>16384||uint64_t(x)*y>100000000){fail();break;}
+        if(swscanf_s(str.c_str(),L"%u x %u",&x,&y)!=2||!x||!y||x>16384||y>16384||uint64_t(x)*y>100000000){fail();break;}
         record();edit.width=x;edit.height=y;zoom=0;break;
     }
     case Markup:case Presets:case Crop:popup(id);break;

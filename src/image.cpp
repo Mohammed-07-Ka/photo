@@ -94,13 +94,24 @@ static bool pixels(IWICImagingFactory* f,Com<IWICBitmapSource> b,Frame& out,UINT
         FAILED(cv->Initialize(b.Get(),GUID_WICPixelFormat32bppBGRA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom)))return false;
     return SUCCEEDED(cv->CopyPixels(nullptr,w*4,w*h*4,(BYTE*)out.px.data()));
 }
-static bool gif(IWICImagingFactory* f,IWICBitmapDecoder* d,Frame& out,UINT index){
+static bool gif(IWICImagingFactory* f,IWICBitmapDecoder* d,Frame& out,UINT index,const Picture& prev){
     Com<IWICMetadataQueryReader> meta;
     if(FAILED(d->GetMetadataQueryReader(&meta)))return false;
     UINT w=Value(meta.Get(),L"/logscrdesc/Width").number(),h=Value(meta.Get(),L"/logscrdesc/Height").number();
     if(!out.allocate(w,h))return false;
     out.sourceW=w;out.sourceH=h;out.gif=true;
-    for(UINT i=0;i<=index;i++){
+    out.gifIndex=index;
+    UINT start=0;
+    if(prev&&prev->gif&&prev->gifIndex+1==index&&prev->modified==out.modified&&prev->w==w&&prev->h==h){
+        start=index;
+        out.px=prev->px;
+        if(prev->disposal==3)out.px=prev->restore;
+        else if(prev->disposal==2){
+            for(UINT j=0;j<prev->frameH;j++)
+                std::fill_n(out.px.begin()+(prev->top+j)*w+prev->left,prev->frameW,0u);
+        }
+    }
+    for(UINT i=start;i<=index;i++){
         Com<IWICBitmapFrameDecode> b;Com<IWICMetadataQueryReader> q;
         if(FAILED(d->GetFrame(i,&b))||FAILED(b->GetMetadataQueryReader(&q)))return false;
         UINT x=Value(q.Get(),L"/imgdesc/Left").number(),y=Value(q.Get(),L"/imgdesc/Top").number();
@@ -108,6 +119,10 @@ static bool gif(IWICImagingFactory* f,IWICBitmapDecoder* d,Frame& out,UINT index
         Frame sub;
         if(!pixels(f,b,sub,0)||x+sub.w>w||y+sub.h>h)return false;
         if(i<index&&disp==3)continue;
+        if(i==index){
+            out.disposal=disp;out.left=x;out.top=y;out.frameW=sub.w;out.frameH=sub.h;
+            if(disp==3)out.restore=out.px;
+        }
         for(UINT j=0;j<sub.h;j++)for(UINT k=0;k<sub.w;k++){
             auto& dst=out.px[(j+y)*w+k+x];auto c=sub.px[j*sub.w+k];
             if(i<index&&disp==2)dst=0;else if(c>>24)dst=c;
@@ -116,7 +131,7 @@ static bool gif(IWICImagingFactory* f,IWICBitmapDecoder* d,Frame& out,UINT index
     }
     return true;
 }
-Picture decode(const Str& path,unsigned index,unsigned edge,bool dimensionsOnly)try{
+Picture decode(const Str& path,unsigned index,unsigned edge,bool dimensionsOnly,Picture previous)try{
     if(!supported(path))return {};
     Mapping m(path);if(!m.data)return {};
     auto t=ext(path);auto out=std::make_shared<Frame>();Com<IWICImagingFactory> f;
@@ -135,7 +150,9 @@ Picture decode(const Str& path,unsigned index,unsigned edge,bool dimensionsOnly)
         Com<IWICBitmapDecoder> d;
         if(!openWic(f.Get(),m,t,d)||FAILED(d->GetFrameCount(&out->count))||index>=out->count||out->count>65535)return {};
         if(t==L"gif"&&!edge&&!dimensionsOnly){
-            if(!gif(f.Get(),d.Get(),*out,index))return {};
+            FILETIME ft{};GetFileTime(m.h.h,nullptr,nullptr,&ft);
+            out->modified=(uint64_t(ft.dwHighDateTime)<<32)|ft.dwLowDateTime;
+            if(!gif(f.Get(),d.Get(),*out,index,previous))return {};
         }else{
             Com<IWICBitmapFrameDecode> b;Com<IWICMetadataQueryReader> q;
             if(t==L"ico"){

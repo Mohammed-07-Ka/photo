@@ -42,7 +42,10 @@ bool local(const Str& s,bool dir){
     size_t at=3;
     while(at<s.size()){
         auto end=s.find(L'\\',at); bool last=end==Str::npos;
-        if(!validName(s.substr(at,end-at)))return false;
+        auto component=s.substr(at,end-at);
+        if(!validName(component))return false;
+        if(!_wcsicmp(component.c_str(),L"OneDrive")||!_wcsnicmp(component.c_str(),L"OneDrive - ",11)||
+           !_wcsicmp(component.c_str(),L"iCloudDrive")||!_wcsicmp(component.c_str(),L"iCloud Photos"))return false;
         Str part=s.substr(0,end);
         DWORD a=GetFileAttributesW(part.c_str());
         if(a==INVALID_FILE_ATTRIBUTES||(a&reject))return false;

@@ -38,6 +38,11 @@ int wmain(int argc,wchar_t** argv){
         CHECK(image&&image->w&&image->h&&!image->px.empty());
         auto thumb=decode(argv[i],0,160);
         CHECK(thumb&&thumb->w<=160&&thumb->h<=160);
+        if(image->count>1){
+            auto second=decode(argv[i],1,0,false,image);
+            CHECK(second&&second->px!=image->px);
+            if(image->gif)CHECK(second->delay==70);
+        }
         printf("%ux%u (%u frames), thumb %ux%u\n",image->w,image->h,image->count,thumb->w,thumb->h);
     }
     CoUninitialize();
