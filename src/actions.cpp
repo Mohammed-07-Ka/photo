@@ -10,36 +10,50 @@ bool Viewer::abandon(){
     return a==IDNO||(a==IDYES&&write(false));
 }
 bool Viewer::write(bool replace){
-    if(!photo||!local(path))return false;
-    auto t=ext(path);bool jpg=t==L"jpg"||t==L"jpeg";
-    Str target=path;
-    if(replace){
-        if(photo->count!=1||(!jpg&&t!=L"png")){fail();return false;}
-        if(ask(tr(L"Permanently replace the original file?",L"استبدال الملف الأصلي نهائيًا؟")+L"\n"+path,MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES)return false;
-    }else{
-        HMENU fmtMenu=CreatePopupMenu();
-        AppendMenuW(fmtMenu,MF_STRING,1,tr(L"PNG (lossless, alpha)",L"PNG (دون فقد، شفافية)").c_str());
-        AppendMenuW(fmtMenu,MF_STRING,2,tr(L"JPEG (white background)",L"JPEG (خلفية بيضاء)").c_str());
-        AppendMenuW(fmtMenu,MF_STRING,3,tr(L"WebP (compact, alpha)",L"WebP (مضغوط، شفافية)").c_str());
-        POINT mp{};GetCursorPos(&mp);
-        int choice=TrackPopupMenu(fmtMenu,TPM_RETURNCMD|TPM_NONOTIFY|(ar?TPM_LAYOUTRTL:0),mp.x,mp.y,0,win,nullptr);
-        DestroyMenu(fmtMenu);
-        if(!choice)return false;
-        jpg=choice==2;
-        const wchar_t* suffix=choice==1?L".png":(choice==2?L".jpg":L".webp");
-        Str stem=path.substr(0,path.find_last_of(L'.'))+L"-edited";
-        int n=1;
-        do{target=stem+(n==1?Str{}:L"-"+num(n))+suffix;++n;}
-        while(n<10000&&GetFileAttributesW(target.c_str())!=INVALID_FILE_ATTRIBUTES);
-    }
-    if(keep&&(!jpg||(t!=L"jpg"&&t!=L"jpeg"))){
+    if(!photo||busy||!local(path))return false;
+    playing=slides=false;schedule();
+    static constexpr struct {const wchar_t *type,*label;} formats[]={
+        {L"png",L"PNG"},{L"jpg",L"JPEG"},{L"webp",L"WebP"},{L"bmp",L"BMP"},{L"tiff",L"TIFF"},
+        {L"jxr",L"JPEG XR (.jxr)"},{L"wdp",L"JPEG XR (.wdp)"},{L"tga",L"TGA"},{L"qoi",L"QOI"},{L"ico",L"ICO (≤ 256 × 256)"}};
+
+    HMENU menu=CreatePopupMenu();
+    for(unsigned i=0;i<std::size(formats);i++)AppendMenuW(menu,MF_STRING,i+1,formats[i].label);
+    POINT mp{};GetCursorPos(&mp);
+    int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|(ar?TPM_LAYOUTRTL:0),mp.x,mp.y,0,win,nullptr);
+    DestroyMenu(menu);
+    if(!choice)return false;
+    auto target=outputPath(path,formats[choice-1].type,replace);
+    if(target.empty()){fail();return false;}
+    if(keep&&(!jpeg(ext(target))||!jpeg(ext(path)))){
         ask(tr(L"Keeping EXIF requires JPEG to JPEG. Disable EXIF to remove it.",L"الاحتفاظ ببيانات EXIF متاح من JPEG إلى JPEG. ألغِ الخيار لإزالتها."));return false;
+    }
+    if(replace){
+        bool convert=path!=target;
+        if(convert&&GetFileAttributesW(target.c_str())!=INVALID_FILE_ATTRIBUTES){
+            ask(tr(L"Destination already exists. Use Save copy.",L"الملف الهدف موجود. اختر حفظ نسخة.")+L"\n"+target,MB_ICONWARNING);return false;
+        }
+        if(photo->count>1&&!convert){
+            ask(tr(L"Use Save copy or change format to protect the other frames.",L"احفظ نسخة أو غيّر الصيغة لحماية بقية الإطارات."));return false;
+        }
+        Str msg=convert?tr(L"Save and verify the new file, then move the original to the Recycle Bin?",L"حفظ الملف الجديد والتحقق منه ثم نقل الأصل إلى سلة المحذوفات؟"):
+                        tr(L"Permanently replace the original file?",L"استبدال الملف الأصلي نهائيًا؟");
+        if(photo->count>1)msg+=tr(L"\nOnly the current frame or page will be saved.",L"\nسيُحفظ الإطار أو الصفحة الحالية فقط.");
+        msg+=L"\n"+path;
+        if(convert)msg+=L"\n"+target;
+        if(ask(msg,MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES)return false;
     }
     if(!gpu.process(photo,edit)){fail();return false;}
     auto im=gpu.readback();refresh=true;redraw();
-    if(!im||!save(*im,path,target,replace,keep)){fail();return false;}
+    if(!im){fail();return false;}
+    auto result=saveEdited(win,*im,path,target,replace,keep,photo->modified);
+    if(result==SaveResult::failed){fail();return false;}
+    if(result==SaveResult::originalKept){
+        ask(tr(L"New file saved. Could not confirm recycling the original. Check both paths.",L"حُفظ الملف الجديد وتعذّر تأكيد نقل الأصل إلى السلة. تحقّق من المسارين.")+L"\n"+path+L"\n"+target,MB_ICONWARNING);
+        scan();return false;
+    }
     if(replace){
-        last.reset();thumbs.erase(path);undo.clear();redo.clear();load();scan();
+        thumbs.erase(path);thumbs.erase(target);path=target;
+        neighbors.clear();undo.clear();redo.clear();load();scan();
     }else{ask(tr(L"Saved a new copy",L"حُفظت نسخة جديدة")+L"\n"+target);scan();}
     return true;
 }
@@ -56,7 +70,7 @@ void Viewer::popup(int id){
         add(Print,tr(L"Print locally    Ctrl+P",L"طباعة محلية    Ctrl+P"));sep();
         add(Save,tr(L"Save copy    Ctrl+Shift+S",L"حفظ نسخة    Ctrl+Shift+S"));
         add(Fullscreen,tr(L"Full screen    F11",L"ملء الشاشة    F11"));
-        add(Theme,theme==0?tr(L"Theme: system",L"السمة: النظام"):theme==1?tr(L"Theme: dark",L"السمة: داكنة"):tr(L"Theme: light",L"السمة: فاتحة"));
+        add(FollowSystem,tr(L"Follow system",L"اتّباع النظام"),theme==0);
         add(Language,ar?L"English":L"العربية");
     }else{
         add(Save,tr(L"Save copy    Ctrl+S",L"حفظ نسخة    Ctrl+S"));
@@ -94,12 +108,13 @@ void Viewer::command(int id){
     if(id>=SortName&&id<=SortArea){sort=id-SortName;scan();return;}
     switch(id){
     case Open:case Folder:{
-        auto p=input(win,id==Open?tr(L"Open photo",L"فتح صورة"):tr(L"Open folder",L"فتح مجلد"),folder,ar,id==Open?1:2);
+        auto p=pick(win,id==Folder,folder,ar);
         if(!p.empty())open(p);
         return;
     }
     case More:popup(id);return;
-    case Theme:theme=(theme+1)%3;palette();return;
+    case Theme:theme=dark?2:1;palette();return;
+    case FollowSystem:theme=0;palette();return;
     case Language:ar=!ar;palette();return;
     case Fullscreen:toggleFull();return;
     case Strip:strip=!strip;redraw();return;
@@ -158,7 +173,7 @@ void Viewer::command(int id){
     case DeleteItem:{
         if(!abandon()||ask(tr(L"Move this file to the Recycle Bin?",L"نقل الملف إلى سلة المحذوفات؟")+L"\n"+name(path),MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES)break;
         if(!recycle(win,path)){fail();break;}
-        thumbs.erase(path);last.reset();path.clear();photo.reset();gpu.clear();undo.clear();redo.clear();primary.cancel();scan();break;
+        thumbs.erase(path);neighbors.clear();path.clear();photo.reset();gpu.clear();undo.clear();redo.clear();primary.cancel();scan();break;
     }
     case Rename:{
         if(!abandon())break;

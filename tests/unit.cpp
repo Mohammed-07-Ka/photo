@@ -1,5 +1,5 @@
 #include <objbase.h>
-#include "local.h"
+#include "tools.h"
 #include "image.h"
 #include <cstdio>
 using namespace lp;
@@ -21,7 +21,7 @@ int wmain(int argc,wchar_t** argv){
     CHECK(rawDecode(tga,sizeof tga,L"tga",data)&&data.px[1]==0xff00ff00);
     CHECK(!rawDecode(tga,sizeof tga-1,L"tga",data));
     CHECK(rawDecode(tga,sizeof tga,L"tga",data));
-    CHECK(SUCCEEDED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)));
+    CHECK(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)));
     // Verify offline SVG rasterization + reject XML entity expansion.
     const char svgOk[]="<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"64\" height=\"64\"><rect width=\"64\" height=\"64\" fill=\"#00ff00\"/></svg>";
     Frame svgFrame;
@@ -29,7 +29,7 @@ int wmain(int argc,wchar_t** argv){
     CHECK(svgFrame.w==64&&svgFrame.h==64&&((svgFrame.px[100]>>8)&255)>240&&((svgFrame.px[100]>>24)&255)==255);
     const char svgBad[]="<!DOCTYPE svg [<!ENTITY x \"bomb\">]><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"></svg>";
     CHECK(!svgDecode(reinterpret_cast<const unsigned char*>(svgBad),sizeof(svgBad)-1,0,false,svgFrame));
-    for(auto end:{L".png",L".jpg",L".webp"}){
+    for(auto end:{L".png",L".jpg",L".webp",L".bmp",L".tiff",L".jxr",L".wdp",L".tga",L".qoi",L".ico"}){
         Str dest=Str(path)+std::to_wstring(GetCurrentProcessId())+end;
         CHECK(save(data,path,dest,false,false));
         CHECK(!save(data,path,dest,false,false));
@@ -40,6 +40,55 @@ int wmain(int argc,wchar_t** argv){
         CHECK(save(data,dest,dest,true,false));
         CHECK(DeleteFileW(dest.c_str()));
     }
+    CHECK(imagePattern().starts_with(L"*.jpg;*.jpeg;")&&imagePattern().ends_with(L"*.dng"));
+    CHECK(outputPath(L"p.jpeg",L"jpg",true)==L"p.jpeg");
+    CHECK(outputPath(L"p.tif",L"tiff",true)==L"p.tif");
+    CHECK(outputPath(L"p.wdp",L"jxr",true)==L"p.jxr");
+    Frame large;CHECK(large.allocate(512,256));
+    std::fill(large.px.begin(),large.px.end(),0x80abcdef);
+    large.px[0]=0x10203040;
+    Str fixture=Str(path)+std::to_wstring(GetCurrentProcessId())+L"-test.png";
+    CHECK(save(large,path,fixture,false,false));
+    auto source=decode(fixture);CHECK(source&&source->px==large.px);
+    auto stamp=source->modified;
+    for(auto type:{L"tga",L"qoi",L"webp",L"ico",L"jpg",L"tiff"}){
+        auto copy=outputPath(fixture,type,false);
+        CHECK(saveEdited(nullptr,large,fixture,copy,false,false,stamp)==SaveResult::saved);
+        auto out=decode(copy);CHECK(out&&unchanged(fixture,stamp));
+        CHECK(outputPath(fixture,type,false)!=copy);
+        if(ext(copy)==L"ico")CHECK(out->w==256&&out->h==128);
+        else if(ext(copy)==L"webp")CHECK((out->px[0]>>24)==16&&(out->px[1]>>24)==128);
+        else if(ext(copy)==L"jpg")CHECK((out->px[1]>>24)==255&&((out->px[1]>>16)&255)>185);
+        else CHECK(out->px==large.px);
+        CHECK(DeleteFileW(copy.c_str()));
+    }
+    std::atomic_uint epoch{5};
+    auto canceledOutput=outputPath(fixture,L"png",false);
+    CHECK(!save(large,fixture,canceledOutput,false,false,stamp+1));
+    CHECK(!local(canceledOutput)&&unchanged(fixture,stamp));
+    CHECK(!decode(fixture,0,0,false,{},{&epoch,4,true}));
+    CHECK(decode(fixture,0,0,false,{},{&epoch,5,true}));
+    Frame limited;limited.pixelLimit=neighborPixels;
+    CHECK(!limited.allocate(4096,2305));
+    auto target=outputPath(fixture,L"qoi",true);
+    CHECK(save(data,path,target,false,false));
+    CHECK(saveEdited(nullptr,large,fixture,target,true,false,stamp)==SaveResult::failed);
+    auto conflict=decode(target);
+    CHECK(unchanged(fixture,stamp)&&conflict&&conflict->w==2);
+    CHECK(DeleteFileW(target.c_str()));
+    CHECK(saveEdited(nullptr,large,fixture,target,true,false,stamp+1)==SaveResult::failed);
+    CHECK(!local(target)&&unchanged(fixture,stamp));
+    {
+        auto lock=readFile(fixture);CHECK(lock);
+        CHECK(saveEdited(nullptr,large,fixture,target,true,false,stamp)==SaveResult::originalKept);
+        auto converted=decode(target);
+        CHECK(unchanged(fixture,stamp)&&converted&&converted->px==large.px);
+    }
+    CHECK(DeleteFileW(target.c_str()));
+    CHECK(saveEdited(nullptr,large,fixture,target,true,false,stamp)==SaveResult::saved);
+    auto converted=decode(target);
+    CHECK(!local(fixture)&&converted&&converted->px==large.px);
+    CHECK(DeleteFileW(target.c_str()));
     // Verify HEIC/AVIF container reader rejects invalid buffers cleanly.
     const unsigned char notHeif[]="not a valid heif/avif container!";
     Frame hf;

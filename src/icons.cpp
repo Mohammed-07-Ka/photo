@@ -82,6 +82,10 @@ void Viewer::icon(Rect box,int id,unsigned color,float size){
         case Copy:rect(7,6,17,17);poly({{13,3},{3,3},{3,13}});break;
         case Print:rect(5,12,15,18);poly({{5,14},{2,14},{2,7},{18,7},{18,14},{15,14}});rect(5,2,15,7);break;
         case Save:case SaveOptions:poly({{3,3},{14,3},{17,6},{17,17},{3,17},{3,3}});rect(6,11,14,17);poly({{7,3},{7,7},{12,7},{12,3}});break;
+        case MoonIcon:start({10,2});
+            s->AddBezier(D2D1::BezierSegment({-1,3},{0,19},{11,18}));
+            s->AddBezier(D2D1::BezierSegment({14,18},{17,16},{18,12}));
+            s->AddBezier(D2D1::BezierSegment({11,15},{6,8},{10,2}));end();break;
         case Theme:arc(10,10,4);for(int i=0;i<8;i++){
             float c=cosf(i*.785398f),t=sinf(i*.785398f);poly({{10+6.5f*c,10+6.5f*t},{10+8.5f*c,10+8.5f*t}});}
             break;

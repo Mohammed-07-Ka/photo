@@ -144,6 +144,7 @@ kernel32!writeconsolew
 kernel32!writefile
 ole32!cocreateinstance
 ole32!coinitializeex
+ole32!cotaskmemfree
 ole32!couninitialize
 ole32!createstreamonhglobal
 ole32!gethglobalfromstream

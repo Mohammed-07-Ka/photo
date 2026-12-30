@@ -11,8 +11,8 @@ namespace lp {
 enum Action {
     Open=1,Folder,ToggleEdit,Rotate,Info,More,Prev,Next,Fit,Actual,Minus,Plus,Fullscreen,Strip,Slides,
     Play,PageBack,PageNext,SortName,SortDate,SortSize,SortArea,Rename,DeleteItem,Copy,CopyPath,Explorer,Wallpaper,Print,
-    Language,Theme,Gps,Save,Overwrite,Metadata,Undo,Redo,Compare,FlipX,FlipY,Resize,Reset,
-    ZoomBar,SaveOptions,CancelEdit,InkSize,PauseIcon,CloseIcon,ChevronDown,LeftIcon,RightIcon,
+    Language,Theme,FollowSystem,Gps,Save,Overwrite,Metadata,Undo,Redo,Compare,FlipX,FlipY,Resize,Reset,
+    ZoomBar,SaveOptions,CancelEdit,InkSize,PauseIcon,CloseIcon,ChevronDown,LeftIcon,RightIcon,MoonIcon,
     TabCrop,TabAdjust,TabFilter,TabMarkup, Adjust=100,Ratio=150,Tool=170,Filter=190,Swatch=210,Thumb=1000
 };
 inline constexpr int filterCount=8;
@@ -33,8 +33,10 @@ struct Viewer {
     std::set<Str> pending;
     std::vector<Hit> hits;
     Str path,folder,error;
-    Picture photo,last;
-    Str lastPath;
+    Picture photo;
+    std::map<Str,Picture> neighbors;
+    bool prefetched=false;
+    void prefetch();
     unsigned page=0;
     int index=0,first=0,sort=0,hover=0,drag=0,tool=0,panel=0,theme=0;
     int tab=TabCrop,pressed=0,handle=0,inkColor=0;

@@ -10,6 +10,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Identify Windows build image
+        id: image
+        run: '"version=$env:ImageVersion" >> $env:GITHUB_OUTPUT'
+      - name: Cache pinned dependencies and Ninja dependency records
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            build/_deps
+            build/.ninja_log
+            build/.ninja_deps
+          key: deps-x64-${{ steps.image.outputs.version }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', '.github/workflows/windows.yml') }}
       - name: Windows x64 toolchain
         shell: cmd
         run: |
@@ -84,7 +95,10 @@ jobs:
           - Native Windows viewer with local editing, filmstrip, EXIF and histogram.
           - Offline SVG (LunaSVG), HEIC/HEIF (libheif + libde265), AVIF (libheif + libaom), WebP decode/encode, TGA, QOI, animated GIF, multipage TIFF, and Windows RAW WIC codecs (36 extensions).
           - Eight GPU filter previews including Sepia, Vintage and Matte. Arabic and English layouts.
-          - Save a PNG, JPEG or WebP copy. JPEG metadata retention is opt-in.
+          - Explorer file and folder pickers, one-click theme switch and Follow system under More.
+          - Cached thumbnail preview and cancellable lookahead for the two adjacent images.
+          - Save copy or replace in PNG, JPEG, WebP, BMP, TIFF, JXR/WDP, TGA, QOI or ICO. JPEG metadata retention is opt-in.
+          - Format changes verify the output before recycling the original. Only the active page or frame is exported.
           - No updater, account, cloud integration, WebView2, AI models or runtime downloads.
 
           Compare the archive and extracted executable with SHA256SUMS.txt. Windows 11 and all camera RAW models have not been verified.

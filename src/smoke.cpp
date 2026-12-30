@@ -25,6 +25,10 @@ int smoke(HWND hwnd,bool warp){
 
 int viewerTest(Viewer& v){
     v.dpi=1.5f;v.palette();
+    bool systemDark=v.dark;
+    v.command(Theme);if(v.dark==systemDark)return 70;
+    v.command(Theme);if(v.dark!=systemDark||!v.theme)return 71;
+    v.command(FollowSystem);if(v.theme||v.dark!=systemDark)return 72;
     v.photo=std::make_shared<Frame>();
     v.photo->allocate(960,540);
     std::fill(v.photo->px.begin(),v.photo->px.end(),0xff0060aa);
@@ -49,6 +53,15 @@ int viewerTest(Viewer& v){
     // Keep both arrows available in the viewer so hiding them in edit mode is tested.
     v.files={{L"one.png"},{L"sample.png"},{L"three.png"}};v.index=1;
     for(auto& file:v.files)v.thumbs[file.path]=v.photo;
+    // The test viewer has no worker threads. Inspect the queued neighbors before dispatch.
+    v.prefetch();v.prefetch();
+    if(v.secondary.tasks.size()!=2)return 73;
+    v.secondary.cancel();
+    if(!v.secondary.tasks.empty())return 74;
+    auto current=std::move(v.photo);
+    v.busy=true;v.paint();
+    if(v.photo||!v.busy)return 75;
+    v.photo=std::move(current);v.busy=false;v.refresh=true;
     auto verify=[&]{
         if(!v.gpu.preview||v.hits.empty())return false;
         for(auto& a:v.hits){

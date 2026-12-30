@@ -7,7 +7,7 @@
 #include <cctype>
 namespace lp {
 bool Frame::allocate(unsigned x,unsigned y){
-    if(!x||!y||x>16384||y>16384||uint64_t(x)*y>100000000)return false;
+    if(!x||!y||x>16384||y>16384||uint64_t(x)*y>pixelLimit)return false;
     w=x;h=y;px.assign(size_t(x)*y,0);return true;
 }
 void Frame::histogram(){
@@ -170,7 +170,7 @@ bool heifDecode(const Byte* data,size_t n,unsigned index,bool dimensionsOnly,Fra
         if(err.code!=heif_error_Ok)return false;
     }
     int w=heif_image_handle_get_width(g.h),h=heif_image_handle_get_height(g.h);
-    if(w<=0||h<=0||unsigned(w)>16384||unsigned(h)>16384||uint64_t(w)*h>100000000)return false;
+    if(w<=0||h<=0||unsigned(w)>16384||unsigned(h)>16384||uint64_t(w)*h>out.pixelLimit)return false;
     out.sourceW=unsigned(w);out.sourceH=unsigned(h);
     if(dimensionsOnly){out.w=unsigned(w);out.h=unsigned(h);return true;}
     heif_decoding_options* opts=heif_decoding_options_alloc();

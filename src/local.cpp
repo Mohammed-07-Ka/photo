@@ -8,8 +8,18 @@ Str ext(const Str& s){
     auto n=name(s); auto i=n.rfind(L'.'); if(i==Str::npos)return {};
     n.erase(0,i+1); for(auto& c:n)c=(wchar_t)towlower(c);return n;
 }
+static const Str types=L"|jpg|jpeg|jfif|jpe|png|bmp|ico|wdp|jxr|hdp|tif|tiff|gif|webp|tga|qoi|svg|heic|heif|avif|3fr|ari|arw|bay|cap|cr2|cr3|crw|dcs|dcr|drf|eip|erf|fff|iiq|k25|kdc|mef|mos|mrw|nef|nrw|orf|ori|pef|ptx|pxn|raf|raw|rw2|rwl|sr2|srf|srw|x3f|dng|";
+Str imagePattern(){
+    Str pattern;
+    for(size_t start=1;start<types.size();){
+        auto end=types.find(L'|',start);
+        if(start>1)pattern+=L';';
+        pattern+=L"*."+types.substr(start,end-start);
+        start=end+1;
+    }
+    return pattern;
+}
 bool supported(const Str& s){
-    static const Str types=L"|jpg|jpeg|jfif|jpe|png|bmp|ico|wdp|jxr|hdp|tif|tiff|gif|webp|tga|qoi|svg|heic|heif|avif|3fr|ari|arw|bay|cap|cr2|cr3|crw|dcs|dcr|drf|eip|erf|fff|iiq|k25|kdc|mef|mos|mrw|nef|nrw|orf|ori|pef|ptx|pxn|raf|raw|rw2|rwl|sr2|srf|srw|x3f|dng|";
     return types.find(L"|"+ext(s)+L"|")!=Str::npos;
 }
 bool validName(const Str& n){
@@ -56,6 +66,15 @@ bool local(const Str& s,bool dir){
         at=end+1;
     }
     return false;
+}
+uint64_t modifiedTime(HANDLE file){
+    FILETIME ft{};
+    if(!GetFileTime(file,nullptr,nullptr,&ft))return 0;
+    return (uint64_t(ft.dwHighDateTime)<<32)|ft.dwLowDateTime;
+}
+bool unchanged(const Str& path,uint64_t modified){
+    auto h=readFile(path);
+    return h&&modified&&modifiedTime(h.h)==modified;
 }
 Handle readFile(const Str& s){
     if(!local(s))return Handle();

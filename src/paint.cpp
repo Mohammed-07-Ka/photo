@@ -73,6 +73,7 @@ void Viewer::chip(Rect r,int id,Str text,bool active){
     }
     if(text.empty()){
         int glyph=id;
+        if(id==Theme&&!dark)glyph=MoonIcon;
         if((id==Play&&playing)||(id==Slides&&slides))glyph=PauseIcon;
         if(id==PageBack)glyph=ar?RightIcon:LeftIcon;
         if(id==PageNext)glyph=ar?LeftIcon:RightIcon;
@@ -165,6 +166,16 @@ void Viewer::footer(Rect area){
         label(box(x,130),num(sz.cx)+L" × "+num(sz.cy)+L" px",sub,12,true);
     }
 }
+static void drawThumbnail(ID2D1DeviceContext* dc,const Frame& t,Rect box,bool preview){
+    Ptr<ID2D1Bitmap> b;
+    auto props=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
+    if(FAILED(dc->CreateBitmap({t.w,t.h},t.px.data(),t.w*4,props,&b)))return;
+    float w=float(preview&&t.sourceW?t.sourceW:t.w),h=float(preview&&t.sourceH?t.sourceH:t.h);
+    float k=std::min(width(box)/w,height(box)/h);
+    if(preview)k=std::min(k,1.f);
+    float x=roundf((box.left+box.right-k*w)/2),y=roundf((box.top+box.bottom-k*h)/2);
+    dc->DrawBitmap(b.Get(),D2D1::RectF(x,y,x+k*w,y+k*h));
+}
 void Viewer::drawStrip(Rect r){
     fill(r,bar);float cell=69*dpi;
     int count=std::max(1,int(width(r)/cell));
@@ -183,13 +194,7 @@ void Viewer::drawStrip(Rect r){
         }
         auto it=thumbs.find(files[i].path);
         if(it==thumbs.end()||!it->second){label(box,num(i+1),sub);continue;}
-        auto& t=*it->second;
-        Ptr<ID2D1Bitmap> b;
-        auto props=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE));
-        if(SUCCEEDED(gpu.dc->CreateBitmap({t.w,t.h},t.px.data(),t.w*4,props,&b))){
-            float k=std::min(55*dpi/t.w,50*dpi/t.h),a=(box.left+box.right-k*t.w)/2,c=(box.top+box.bottom-k*t.h)/2;
-            gpu.dc->DrawBitmap(b.Get(),D2D1::RectF(a,c,a+k*t.w,c+k*t.h));
-        }
+        drawThumbnail(gpu.dc.Get(),*it->second,{box.left+4*dpi,box.top+4*dpi,box.right-4*dpi,box.bottom-4*dpi},false);
     }
 }
 void Viewer::drawImage(Rect area){
@@ -202,7 +207,9 @@ void Viewer::drawImage(Rect area){
             label({area.left,y-18*dpi,area.right,y+18*dpi},tr(L"Drop a photo or folder here",L"أسقط صورة أو مجلدًا هنا"),sub,14);
             chip({x-143*dpi,y+36*dpi,x-5*dpi,y+76*dpi},Open,tr(L"Open photo",L"فتح صورة"),true);
             chip({x+5*dpi,y+36*dpi,x+143*dpi,y+76*dpi},Folder,tr(L"Open folder",L"فتح مجلد"));
-        }else label(area,error.empty()?tr(L"Loading…",L"جارٍ التحميل…"):error,sub);
+        }else if(!error.empty())label(area,error,sub);
+        else if(auto it=thumbs.find(path);busy&&it!=thumbs.end()&&it->second)
+            drawThumbnail(dc,*it->second,area,true);
         return;
     }
     auto sz=gpu.preview->GetPixelSize();
@@ -276,6 +283,7 @@ void Viewer::paint(){
         if(film)drawStrip({ar?side:0,base,ar?W:W-side,bottom});
         toolbar({0,0,W,top});footer({0,bottom,W,H});
     }
+    prefetch();
     auto hr=d->EndDraw();
     if(FAILED(hr)||FAILED(gpu.swap->Present(1,0))){
         fonts.clear();icons.clear();roundPen.Reset();cards={};

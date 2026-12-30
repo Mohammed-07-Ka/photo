@@ -7,7 +7,7 @@ void Viewer::open(Str p){
     if(panel==2)panel=0;
     slides=false;playing=false;primary.cancel();secondary.cancel();scanning=false;
     folder=dirPath?p:parent(p);files.clear();index=first=0;
-    path=dirPath?Str{}:p;thumbs.clear();pending.clear();last.reset();lastPath.clear();
+    path=dirPath?Str{}:p;thumbs.clear();pending.clear();neighbors.clear();
     if(!dirPath){files.push_back({p});load();}
     else{
         photo.reset();gpu.clear();error.clear();busy=false;edit={};undo.clear();redo.clear();
@@ -17,7 +17,7 @@ void Viewer::open(Str p){
 }
 void Viewer::scan(){
     if(folder.empty())return;
-    secondary.cancel();pending.clear();scanning=true;
+    secondary.cancel();pending.clear();neighbors.clear();prefetched=false;scanning=true;
     auto id=secondary.epoch.load();
     secondary.add([this,id,d=folder,s=sort]()->Done{
         auto items=list(d,s,secondary.epoch,id);
@@ -61,28 +61,57 @@ void Viewer::load(unsigned part,bool animate){
         }
         redraw();schedule();
     };
-    if(!part&&path==lastPath&&last&&local(path)){done(last);return;}
-    primary.add([done,file=path,part,prior=animate?photo:Picture{}]()->Done{
-        auto p=decode(file,part,0,false,prior);return [done,p]{done(p);};
+    if(!part){
+        auto cached=neighbors.extract(path);
+        if(cached&&unchanged(path,cached.mapped()->modified)){done(std::move(cached.mapped()));return;}
+        auto it=thumbs.find(path);
+        if(it!=thumbs.end()&&it->second&&!unchanged(path,it->second->modified))thumbs.erase(it);
+    }
+    primary.add([this,id=primary.epoch.load(),done,file=path,part,prior=animate?photo:Picture{}]()->Done{
+        auto p=decode(file,part,0,false,prior,{&primary.epoch,id});return [done,p]{done(p);};
     });redraw();
 }
 void Viewer::move(int to){
     if(to<0||to>=int(files.size())||to==index||!abandon())return;
+    if(!scanning){secondary.cancel();pending.clear();}
+    prefetched=false;
     auto previousFile=path;auto old=photo;
+    bool adjacent=std::abs(to-index)==1;
     index=to;path=files[to].path;
     load();
-    if(!old||old->count!=1||old->px.size()*4>48u*1024*1024){last.reset();lastPath.clear();}
-    else{last=old;lastPath=previousFile;}
+    neighbors.clear();
+    if(adjacent&&old&&old->count==1&&!old->gif&&old->px.size()<=neighborPixels)
+        neighbors[previousFile]=std::move(old);
     first=std::max(0,index-3);
-    if(!scanning){secondary.cancel();pending.clear();}
+}
+void Viewer::prefetch(){
+    if(prefetched||scanning||busy||!photo||files.size()<2||IsIconic(win))return;
+    prefetched=true;
+    // At most two 36 MiB frames plus the 15 MiB filmstrip. No lookahead beyond adjacent files.
+    for(int i:{index+1,index-1}){
+        if(i<0||i>=int(files.size()))continue;
+        auto key=files[i].path;
+        if(neighbors.contains(key))continue;
+        secondary.add([this,key,id=secondary.epoch.load()]()->Done{
+            auto p=decode(key,0,0,false,{},{&secondary.epoch,id,true});
+            if(!p||p->count!=1)return {};
+            return [this,key,p]{neighbors[key]=p;};
+        });
+    }
 }
 void Viewer::thumbnails(int count){
     if(scanning||!strip)return;
     for(int i=first;i<std::min(first+count,int(files.size()));++i){
         Str key=files[i].path;
         if(thumbs.contains(key)||!pending.insert(key).second)continue;
-        secondary.add([this,key]()->Done{
-            auto p=decode(key,0,160);
+        secondary.add([this,key,id=secondary.epoch.load()]()->Done{
+            auto p=decode(key,0,160,false,{},{&secondary.epoch,id});
+            // Direct2D expects premultiplied pixels. Only change the display-only thumbnail.
+            if(p)for(auto& pixel:p->px){
+                auto a=pixel>>24;
+                if(a!=255)pixel=(a<<24)|((((pixel>>16)&255)*a/255)<<16)|
+                    ((((pixel>>8)&255)*a/255)<<8)|((pixel&255)*a/255);
+            }
             return [this,key,p]{
                 pending.erase(key);
                 // 160 * 160 * 4 * 152 = 14.84 MiB plus metadata.

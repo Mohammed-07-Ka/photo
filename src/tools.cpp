@@ -3,94 +3,61 @@
 #include <shlobj.h>
 #include <winspool.h>
 #include <commdlg.h>
+#include <wrl/client.h>
 namespace lp {
 namespace {
-struct Prompt{
-    Str value,dir;
-    bool ar;
-    int browse;
-    HWND box{},edit{};
-    void fill(){
-        SendMessageW(box,LB_RESETCONTENT,0,0);
-        auto append=[&](const Str& s){SendMessageW(box,LB_ADDSTRING,0,(LPARAM)s.c_str());};
-        if(dir.empty()){
-            for(wchar_t c=L'A';c<=L'Z';++c){
-                Str root=Str(1,c)+L":\\";
-                if(local(root,true))append(root);
-            }
-        }else if(local(dir,true)){
-            append(L"..");
-            WIN32_FIND_DATAW fd{};
-            auto h=FindFirstFileW(join(dir,L"*").c_str(),&fd);
-            if(h!=INVALID_HANDLE_VALUE){
-                std::vector<Str> names;
-                do{
-                    if(!validName(fd.cFileName)||fd.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|0x440000|FILE_ATTRIBUTE_HIDDEN))continue;
-                    if(fd.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)names.push_back(Str(fd.cFileName)+L"\\");
-                    else if(browse==1&&supported(fd.cFileName))names.push_back(fd.cFileName);
-                }while(FindNextFileW(h,&fd));
-                FindClose(h);
-                std::sort(names.begin(),names.end(),[](const Str& a,const Str& b){
-                    if(a.ends_with(L'\\')!=b.ends_with(L'\\'))return a.ends_with(L'\\');
-                    return _wcsicmp(a.c_str(),b.c_str())<0;
-                });
-                for(auto& n:names)append(n);
-            }
-        }
-        SetWindowTextW(edit,dir.c_str());
-    }
-};
+struct Prompt{Str value,title;bool ar;};
 INT_PTR CALLBACK promptProc(HWND w,UINT m,WPARAM a,LPARAM l){
     auto p=(Prompt*)GetWindowLongPtrW(w,DWLP_USER);
     if(m==WM_INITDIALOG){
-        SetWindowTextW(w,(LPCWSTR)GetPropW(GetParent(w),L"LocalPromptTitle"));
         p=(Prompt*)l;SetWindowLongPtrW(w,DWLP_USER,l);
-        p->edit=GetDlgItem(w,101);p->box=GetDlgItem(w,102);
+        SetWindowTextW(w,p->title.c_str());
         if(p->ar){
             SetDlgItemTextW(w,IDOK,L"موافق");SetDlgItemTextW(w,IDCANCEL,L"إلغاء");
         }
-        if(p->browse)p->fill();
-        else{ShowWindow(p->box,SW_HIDE);SetWindowTextW(p->edit,p->value.c_str());}
-        SendMessageW(p->edit,EM_SETSEL,0,-1);return TRUE;
+        SetDlgItemTextW(w,101,p->value.c_str());
+        SendMessageW(GetDlgItem(w,101),EM_SETSEL,0,-1);return TRUE;
     }
     if(m!=WM_COMMAND||!p)return FALSE;
     if(LOWORD(a)==IDCANCEL){EndDialog(w,0);return TRUE;}
-    if(LOWORD(a)==102&&(HIWORD(a)==LBN_DBLCLK||HIWORD(a)==LBN_SELCHANGE)){
-        auto i=SendMessageW(p->box,LB_GETCURSEL,0,0);wchar_t n[512]{};
-        if(i<0)return TRUE;
-        SendMessageW(p->box,LB_GETTEXT,i,(LPARAM)n);
-        Str s=n;
-        if(s==L".."){
-            if(HIWORD(a)==LBN_DBLCLK){p->dir=p->dir.size()==3?L"":parent(p->dir);p->fill();}
-            return TRUE;
-        }
-        bool folder=s.ends_with(L'\\');
-        if(folder&&!p->dir.empty())s.pop_back();
-        Str path=p->dir.empty()?s:join(p->dir,s);
-        SetWindowTextW(p->edit,path.c_str());
-        if(HIWORD(a)!=LBN_DBLCLK)return TRUE;
-        if(folder){p->dir=path;p->fill();return TRUE;}
-    }else if(LOWORD(a)!=IDOK)return FALSE;
+    if(LOWORD(a)!=IDOK)return FALSE;
     wchar_t s[512]{};
-    if(GetWindowTextLengthW(p->edit)>=511)return TRUE;
-    GetWindowTextW(p->edit,s,512);
-    if(p->browse&&!local(s,p->browse==2)){
-        if(local(s,true)){p->dir=s;p->fill();}
-        else MessageBeep(MB_ICONWARNING);
-        return TRUE;
-    }
+    if(GetWindowTextLengthW(GetDlgItem(w,101))>=511)return TRUE;
+    GetWindowTextW(GetDlgItem(w,101),s,512);
     p->value=s;EndDialog(w,1);return TRUE;
 }
 }
-Str input(HWND owner,const Str& title,Str value,bool ar,int browse){
-    Prompt p{value,browse&&local(value,true)?value:Str{},ar,browse};
-    // Resource templates keep keyboard navigation and DPI handling native.
-    p.value=value;
-    auto setTitle=title;
-    SetPropW(owner,L"LocalPromptTitle",(HANDLE)setTitle.c_str());
-    auto r=DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(browse?201:202),owner,promptProc,(LPARAM)&p);
-    RemovePropW(owner,L"LocalPromptTitle");
-    return r==1?p.value:Str{};
+Str input(HWND owner,const Str& title,Str value,bool ar){
+    Prompt p{std::move(value),title,ar};
+    return DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(202),owner,promptProc,(LPARAM)&p)==1?p.value:Str{};
+}
+Str pick(HWND owner,bool folder,const Str& start,bool ar){
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IFileOpenDialog> dlg;
+    ComPtr<IShellItem> initial,item;
+    FILEOPENDIALOGOPTIONS opts{};
+    auto pattern=imagePattern();
+    COMDLG_FILTERSPEC filter{ar?L"كل الصور المدعومة":L"All Supported Images",pattern.c_str()};
+    if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg)))||
+       FAILED(dlg->GetOptions(&opts))||
+       FAILED(dlg->SetOptions(opts|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|FOS_NOCHANGEDIR|
+           FOS_DONTADDTORECENT|FOS_NODEREFERENCELINKS|(folder?FOS_PICKFOLDERS:FOS_FILEMUSTEXIST)))||
+       (!folder&&FAILED(dlg->SetFileTypes(1,&filter)))){
+        MessageBoxW(owner,ar?L"تعذّر فتح نافذة الاختيار":L"Cannot open the Windows picker.",L"Local Photos",MB_ICONERROR);
+        return {};
+    }
+    if(local(start,true)&&SUCCEEDED(SHCreateItemFromParsingName(start.c_str(),nullptr,IID_PPV_ARGS(&initial))))
+        dlg->SetFolder(initial.Get());
+    auto hr=dlg->Show(owner);
+    if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return {};
+    PWSTR raw=nullptr;
+    if(SUCCEEDED(hr)&&SUCCEEDED(dlg->GetResult(&item))&&SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH,&raw))){
+        Str result(raw);CoTaskMemFree(raw);
+        if(local(result,folder)&&(folder||supported(result)))return result;
+    }
+    MessageBoxW(owner,ar?L"اختر صورة مدعومة أو مجلدًا محليًا. تُرفض مسارات الشبكة والسحابة والروابط.":
+        L"Select a supported local image or folder. Network, cloud and linked paths are blocked.",L"Local Photos",MB_ICONWARNING);
+    return {};
 }
 // The shell may propose permanent deletion for large files or disabled bins.
 // Veto that operation before it starts, even after the app's confirmation.
@@ -98,6 +65,7 @@ class RecycleOnly final:public IFileOperationProgressSink {
     LONG refs=1;
     using Item=IShellItem*;
 public:
+    bool recycled=false;
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id,void** out)override{
         if(!out)return E_POINTER;
         *out=nullptr;
@@ -107,7 +75,9 @@ public:
     ULONG STDMETHODCALLTYPE AddRef()override{return InterlockedIncrement(&refs);}
     ULONG STDMETHODCALLTYPE Release()override{auto n=InterlockedDecrement(&refs);if(!n)delete this;return n;}
     HRESULT STDMETHODCALLTYPE PreDeleteItem(DWORD flags,Item)override{return flags&TSF_DELETE_RECYCLE_IF_POSSIBLE?S_OK:E_ABORT;}
-    HRESULT STDMETHODCALLTYPE PostDeleteItem(DWORD,Item,HRESULT hr,Item)override{return hr;}
+    HRESULT STDMETHODCALLTYPE PostDeleteItem(DWORD,Item,HRESULT hr,Item binItem)override{
+        recycled=SUCCEEDED(hr)&&binItem;return hr;
+    }
     HRESULT STDMETHODCALLTYPE StartOperations()override{return S_OK;}
     HRESULT STDMETHODCALLTYPE FinishOperations(HRESULT)override{return S_OK;}
     HRESULT STDMETHODCALLTYPE PreRenameItem(DWORD,Item,LPCWSTR)override{return E_ABORT;}
@@ -125,16 +95,44 @@ public:
 };
 bool recycle(HWND owner,const Str& file){
     if(!local(file)||GetDriveTypeW(file.substr(0,3).c_str())!=DRIVE_FIXED)return false;
+    {
+        Handle probe(CreateFileW(file.c_str(),DELETE,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
+                     nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_OPEN_NO_RECALL,nullptr));
+        if(!probe)return false;
+    }
     IFileOperation* op=nullptr;IShellItem* item=nullptr;BOOL abort=TRUE;
     if(FAILED(CoCreateInstance(CLSID_FileOperation,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&op))))return false;
     op->SetOwnerWindow(owner);
     // FOFX_RECYCLEONDELETE, no fallback to an explicit permanent delete.
     auto sink=new RecycleOnly;
-    bool ok=SUCCEEDED(op->SetOperationFlags(0x00080000|FOF_ALLOWUNDO|FOF_WANTNUKEWARNING))&&
+    bool ok=SUCCEEDED(op->SetOperationFlags(0x00080000|FOF_ALLOWUNDO|FOF_WANTNUKEWARNING|FOF_SILENT|FOF_NOCONFIRMATION|FOF_NOERRORUI))&&
         SUCCEEDED(SHCreateItemFromParsingName(file.c_str(),nullptr,IID_PPV_ARGS(&item)))&&
         SUCCEEDED(op->DeleteItem(item,sink))&&SUCCEEDED(op->PerformOperations())&&
-        SUCCEEDED(op->GetAnyOperationsAborted(&abort))&&!abort;
+        SUCCEEDED(op->GetAnyOperationsAborted(&abort))&&!abort&&sink->recycled;
     if(item)item->Release();op->Release();sink->Release();return ok;
+}
+Str outputPath(const Str& src,const Str& type,bool replace){
+    auto t=ext(src);
+    if(replace&&(t==type||(jpeg(t)&&jpeg(type))||(type==L"tiff"&&t==L"tif")))return src;
+    Str base=src.substr(0,src.find_last_of(L'.'));
+    if(replace)return base+L"."+type;
+    if(!local(parent(src),true))return {};
+    for(int n=1;n<10000;n++){
+        auto dest=base+L"-edited"+(n==1?Str{}:L"-"+std::to_wstring(n))+L"."+type;
+        if(GetFileAttributesW(dest.c_str())==INVALID_FILE_ATTRIBUTES)return dest;
+    }
+    return {};
+}
+SaveResult saveEdited(HWND owner,const Frame& im,const Str& src,const Str& dest,bool replace,bool keep,uint64_t modified){
+    const bool convert=replace&&src!=dest;
+    if(replace&&!unchanged(src,modified))return SaveResult::failed;
+    if(!save(im,src,dest,replace&&!convert,keep,replace?modified:0))return SaveResult::failed;
+    if(convert){
+        // Keep the verified output open against writes/deletion while the shell recycles the original.
+        auto output=readFile(dest);
+        if(!output||!unchanged(src,modified)||!recycle(owner,src))return SaveResult::originalKept;
+    }
+    return SaveResult::saved;
 }
 bool explore(const Str& p){
     if(!local(p))return false;

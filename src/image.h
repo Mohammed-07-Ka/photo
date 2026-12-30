@@ -1,8 +1,17 @@
 #pragma once
 #include "local.h"
 #include <array>
+#include <atomic>
 namespace lp {
+inline constexpr unsigned neighborPixels=36u*1024*1024/4;
+struct DecodeControl {
+    const std::atomic_uint* epoch=nullptr;
+    unsigned token=0;
+    bool speculative=false;
+    bool cancelled()const{return epoch&&*epoch!=token;}
+};
 struct Frame {
+    unsigned pixelLimit=100000000;
     unsigned w=0,h=0,count=1,delay=100,sourceW=0,sourceH=0;
     std::vector<uint32_t> px;
     std::array<unsigned,256> hist{};
@@ -16,8 +25,9 @@ struct Frame {
 };
 using Picture=std::shared_ptr<Frame>;
 bool isRawExt(const Str& t);
-Picture decode(const Str& path,unsigned index=0,unsigned maxEdge=0,bool dimensionsOnly=false,Picture previous={});
-bool save(const Frame& image,const Str& source,const Str& dest,bool replace,bool keepExif);
+Picture decode(const Str& path,unsigned index=0,unsigned maxEdge=0,bool dimensionsOnly=false,Picture previous={},DecodeControl control={});
+bool jpeg(const Str& type);
+bool save(const Frame& image,const Str& source,const Str& dest,bool replace,bool keepExif,uint64_t expectedModified=0);
 bool rawDecode(const unsigned char* data,size_t size,const Str& type,Frame& out);
 bool svgDecode(const unsigned char* data,size_t size,unsigned edge,bool dimensionsOnly,Frame& out);
 bool heifDecode(const unsigned char* data,size_t size,unsigned index,bool dimensionsOnly,Frame& out);

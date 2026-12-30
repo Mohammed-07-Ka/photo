@@ -17,10 +17,13 @@ struct Handle {
 };
 bool validName(const Str&);
 bool local(const Str&,bool dir=false);
+uint64_t modifiedTime(HANDLE file);
+bool unchanged(const Str& path,uint64_t modified);
 Handle readFile(const Str&);
 Str parent(const Str&);
 Str join(const Str&,const Str&);
 Str name(const Str&);
 Str ext(const Str&);
+Str imagePattern();
 bool supported(const Str&);
 }
