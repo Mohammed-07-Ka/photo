@@ -23,7 +23,7 @@ FetchContent_Declare(webp
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(webp)
 
-# --- plutovg + lunasvg (offline SVG rendering, zero WebView2) ---
+# --- plutovg + lunasvg (offline SVG rendering) ---
 set(PLUTOVG_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(plutovg
   URL https://github.com/sammycage/plutovg/archive/refs/tags/v1.3.3.tar.gz
