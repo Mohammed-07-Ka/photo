@@ -1,6 +1,8 @@
 ﻿# Exclude proprietary original Microsoft packages and extracted binaries
 /original/
 /analysis/
+/build/
+WindowsAppRuntime*
 *.msix
 *.msixbundle
 *.appx
@@ -27,8 +29,7 @@ obj/
 .vscode/
 
 # Exclude local sample media
-samples/*
-!samples/.gitkeep
+/samples/
 
 # OS metadata
 Thumbs.db

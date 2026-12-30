@@ -1,0 +1,40 @@
+name: Local Photos
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  privacy-x64:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Windows x64 toolchain
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%i"
+          call "%VS%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 || exit /b 1
+          python -m pip install --require-hashes -r tests/requirements.txt || exit /b 1
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl || exit /b 1
+          cmake --build build --target LocalPhotos unit -j 4 || exit /b 1
+          ctest --test-dir build --no-tests=error --output-on-failure || exit /b 1
+          cmake --install build --prefix dist --component Viewer || exit /b 1
+          dumpbin /imports dist\LocalPhotos.exe > imports.txt || exit /b 1
+      - name: Verify release and packed bytes
+        run: |
+          Compress-Archive -Path dist/* -DestinationPath LocalPhotos-x64.zip
+          python tests/privacy.py dist LocalPhotos-x64.zip > privacy.txt
+          if ($LASTEXITCODE) { Get-Content privacy.txt; exit 1 }
+          (Get-FileHash LocalPhotos-x64.zip).Hash | Set-Content LocalPhotos-x64.sha256
+          Get-Content privacy.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: LocalPhotos-x64
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            LocalPhotos-x64.zip
+            LocalPhotos-x64.sha256
+            imports.txt
+            privacy.txt

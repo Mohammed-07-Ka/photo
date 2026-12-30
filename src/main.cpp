@@ -1,0 +1,206 @@
+#include "viewer.h"
+using namespace lp;
+int smoke(HWND,bool);
+namespace lp {
+void Viewer::adjust(Point p){
+    float k=std::clamp((p.x-slider.left)/width(slider),0.f,1.f);
+    if(drag==ZoomBar)zoomTo(.05f*powf(320.f,k),{(stage.left+stage.right)/2,(stage.top+stage.bottom)/2});
+    else{
+        int i=drag-Adjust;
+        edit.values[i]=i==8||i==9?k:2*k-1;
+        refresh=true;redraw();
+    }
+}
+static Point relative(Point p,Rect r){
+    return {std::clamp((p.x-r.left)/width(r),0.f,1.f),std::clamp((p.y-r.top)/height(r),0.f,1.f)};
+}
+void Viewer::mouseDown(Point p){
+    for(auto hit:hits)if(inside(hit.box,p)){
+        if((hit.id>=Adjust&&hit.id<Adjust+11)||hit.id==ZoomBar){
+            drag=hit.id;slider=hit.box;SetCapture(win);if(drag!=ZoomBar)record();adjust(p);
+        }else command(hit.id);
+        return;
+    }
+    if(!photo||!gpu.preview||!inside(stage,p)||!inside(image,p))return;
+    down=previous=p;
+    if(tool==6){
+        auto q=relative(p,image);
+        float best=24*dpi;int chosen=-1;
+        for(int i=0;i<int(edit.marks.size());i++){
+            auto& mark=edit.marks[i];
+            for(auto a:mark.points){
+                float dist=hypotf((q.x-a.x)*width(image),(q.y-a.y)*height(image));
+                if(dist<=best){best=dist;chosen=i;}
+            }
+        }
+        if(chosen>=0){record();edit.marks.erase(edit.marks.begin()+chosen);}
+        return;
+    }
+    drag=tool==-1?-3:tool?-2:-1;
+    if(drag==-2)ink={tool,{relative(p,image)}};
+    SetCapture(win);
+}
+void Viewer::mouseMove(Point p){
+    if(!drag){
+        int current=0;for(auto& hit:hits)if(inside(hit.box,p))current=hit.id;
+        if(hover!=current){hover=current;redraw();}
+        SetCursor(LoadCursorW(nullptr,current?IDC_HAND:tool&&inside(stage,p)?IDC_CROSS:IDC_ARROW));return;
+    }
+    if(drag>0){adjust(p);return;}
+    if(drag==-1){panX+=p.x-previous.x;panY+=p.y-previous.y;}
+    if(drag==-2&&ink.points.size()<20000)ink.points.push_back(relative(p,image));
+    if(drag==-3){
+        p.x=std::clamp(p.x,image.left,image.right);p.y=std::clamp(p.y,image.top,image.bottom);
+        if(ratio>0){
+            float dx=p.x-down.x,dy=p.y-down.y;
+            float w=std::min(fabsf(dx),fabsf(dy)*ratio);
+            p={down.x+copysignf(w,dx),down.y+copysignf(w/ratio,dy)};
+        }
+    }
+    previous=p;redraw();
+}
+void Viewer::mouseUp(Point p){
+    if(!drag)return;
+    int d=drag;mouseMove(p);drag=0;ReleaseCapture();
+    if(d==-2){record();edit.marks.push_back(std::move(ink));}
+    if(d==-3&&photo&&fabsf(previous.x-down.x)>3&&fabsf(previous.y-down.y)>3){
+        auto a=relative(down,image),b=relative(previous,image);
+        auto unrotate=[&](Point pt){
+            if(edit.flipX)pt.x=1-pt.x;
+            if(edit.flipY)pt.y=1-pt.y;
+            for(int n=0;n<edit.angle;n++)pt={pt.y,1-pt.x};
+            return Point{edit.crop.left+pt.x*width(edit.crop),edit.crop.top+pt.y*height(edit.crop)};
+        };
+        record();
+        auto x=unrotate(a),y=unrotate(b);
+        edit.crop={std::min(x.x,y.x),std::min(x.y,y.y),std::max(x.x,y.x),std::max(x.y,y.y)};
+        edit.width=edit.height=0;tool=0;zoom=0;
+    }
+    redraw();
+}
+void Viewer::key(UINT c){
+    bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0;
+    if(ctrl){
+        switch(c){
+        case 'O':command(Open);break;case 'E':command(ToggleEdit);break;case 'C':command(GetKeyState(VK_SHIFT)<0?CopyPath:Copy);break;
+        case 'P':command(Print);break;case 'S':command(Save);break;case 'Z':command(Undo);break;case 'Y':command(Redo);break;
+        }
+        return;
+    }
+    switch(c){
+    case VK_F11:command(Fullscreen);break;
+    case VK_F2:command(Rename);break;case VK_DELETE:command(DeleteItem);break;
+    case VK_HOME:move(0);break;case VK_END:move(int(files.size())-1);break;
+    case VK_LEFT:move(index-dir());break;case VK_RIGHT:move(index+dir());break;
+    case VK_PRIOR:command(Prev);break;case VK_NEXT:command(Next);break;
+    case VK_OEM_PLUS:case VK_ADD:command(Plus);break;
+    case VK_OEM_MINUS:case VK_SUBTRACT:command(Minus);break;
+    case '0':command(Fit);break;case '1':command(Actual);break;
+    case 'F':command(Strip);break;case 'I':command(Info);break;case 'R':command(Rotate);break;
+    case VK_SPACE:command(photo&&photo->gif?Play:Slides);break;
+    case VK_ESCAPE:
+        if(drag){drag=0;ReleaseCapture();}
+        else if(tool)tool=0;else if(slides)command(Slides);else if(full)toggleFull();else if(panel){panel=0;compare=false;refresh=true;}
+        redraw();break;
+    case VK_TAB:{
+        int n=int(hits.size());if(!n)break;
+        int i=0;while(i<n&&hits[i].id!=hover)i++;
+        i=(i==n?0:(i+n+(GetKeyState(VK_SHIFT)<0?-1:1))%n);
+        hover=hits[i].id;redraw();break;
+    }
+    case VK_RETURN:if(hover&&hover<Adjust)command(hover);else if(hover>=Thumb)command(hover);else if(!photo)command(Open);break;
+    case VK_APPS:command(More);break;
+    }
+}
+LRESULT Viewer::event(UINT m,WPARAM a,LPARAM b){
+    Point p{float(GET_X_LPARAM(b)),float(GET_Y_LPARAM(b))};
+    switch(m){
+    case WM_ERASEBKGND:return 1;
+    case WM_GETMINMAXINFO:((MINMAXINFO*)b)->ptMinTrackSize={LONG(570*dpi),LONG(510*dpi)};return 0;
+    case WM_PAINT:{
+        PAINTSTRUCT ps{};BeginPaint(win,&ps);
+        if(!IsIconic(win))paint();EndPaint(win,&ps);return 0;
+    }
+    case WM_SIZE:
+        if(!gpu.dc)return 0;
+        if(a==SIZE_MINIMIZED){gpu.trim();refresh=true;}
+        else if(!gpu.resize(LOWORD(b),HIWORD(b))){gpu=Renderer{};gpu.init(win);fonts.clear();refresh=true;}
+        schedule();redraw();return 0;
+    case WM_DPICHANGED:{
+        dpi=float(HIWORD(a))/96;fonts.clear();auto r=(RECT*)b;
+        SetWindowPos(win,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);return 0;
+    }
+    case WM_SETTINGCHANGE:case WM_THEMECHANGED:palette();return 0;
+    case WM_MOUSEMOVE:mouseMove(p);return 0;
+    case WM_LBUTTONDOWN:mouseDown(p);return 0;
+    case WM_LBUTTONUP:mouseUp(p);return 0;
+    case WM_CAPTURECHANGED:drag=0;return 0;
+    case WM_LBUTTONDBLCLK:if(inside(stage,p)&&!tool)zoomTo(zoom==1?0:1,p);else mouseDown(p);return 0;
+    case WM_CONTEXTMENU:command(More);return 0;
+    case WM_MOUSEWHEEL:{
+        POINT pos{LONG(p.x),LONG(p.y)};ScreenToClient(win,&pos);p={float(pos.x),float(pos.y)};
+        int delta=GET_WHEEL_DELTA_WPARAM(a);
+        if(!full&&strip&&p.y>=stage.bottom&&p.y<gpu.h-46*dpi){
+            first=std::max(0,first-(delta>0?2:-2));redraw();
+        }else zoomTo(scale*powf(1.25f,delta/120.f),p);
+        return 0;
+    }
+    case WM_KEYDOWN:key(UINT(a));return 0;
+    case WM_DROPFILES:{
+        auto drop=(HDROP)a;wchar_t file[MAX_PATH]{};
+        if(DragQueryFileW(drop,0,nullptr,0)<MAX_PATH&&DragQueryFileW(drop,0,file,MAX_PATH))open(file);
+        DragFinish(drop);return 0;
+    }
+    case WM_ENABLE:paused=!a;schedule();return 0;
+    case WM_TIMER:
+        KillTimer(win,a);
+        if(!busy&&!paused&&a==1&&playing&&photo&&photo->count>1)load((page+1)%photo->count,true);
+        if(!busy&&!paused&&a==2&&slides&&files.size()>1)move((index+1)%int(files.size()));
+        return 0;
+    case ready:{
+        std::unique_ptr<Done> fn(reinterpret_cast<Done*>(b));if(!shut)(*fn)();return 0;
+    }
+    case WM_CLOSE:if(abandon())DestroyWindow(win);return 0;
+    case WM_DESTROY:{
+        shut=true;schedule();primary.stop();secondary.stop();
+        MSG msg{};while(PeekMessageW(&msg,win,ready,ready,PM_REMOVE))delete reinterpret_cast<Done*>(msg.lParam);
+        PostQuitMessage(0);return 0;
+    }
+    }
+    return DefWindowProcW(win,m,a,b);
+}
+}
+static LRESULT CALLBACK windowProc(HWND w,UINT msg,WPARAM a,LPARAM b){
+    if(msg==WM_NCCREATE){
+        auto v=(Viewer*)((CREATESTRUCTW*)b)->lpCreateParams;
+        v->win=w;SetWindowLongPtrW(w,GWLP_USERDATA,(LONG_PTR)v);
+    }
+    auto view=(Viewer*)GetWindowLongPtrW(w,GWLP_USERDATA);
+    return view?view->event(msg,a,b):DefWindowProcW(w,msg,a,b);
+}
+static int run(HINSTANCE inst,PWSTR cmd,int show){
+    Viewer v;
+    WNDCLASSEXW wc{sizeof wc};wc.hInstance=inst;wc.lpfnWndProc=windowProc;wc.style=CS_DBLCLKS;
+    wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(nullptr,IDI_APPLICATION);wc.lpszClassName=L"LocalPhotosWindow";
+    if(!RegisterClassExW(&wc))return 1;
+    RECT r{};SystemParametersInfoW(SPI_GETWORKAREA,0,&r,0);v.dpi=GetDpiForSystem()/96.f;
+    int W=std::min(int(1160*v.dpi),int(r.right-r.left)),H=std::min(int(640*v.dpi),int(r.bottom-r.top));
+    auto hwnd=CreateWindowExW(0,wc.lpszClassName,L"Local Photos",WS_OVERLAPPEDWINDOW,
+        (r.left+r.right-W)/2,(r.top+r.bottom-H)/2,W,H,nullptr,nullptr,inst,&v);
+    if(!hwnd)return 2;
+    if(!wcscmp(cmd,L"--test-warp")||!wcscmp(cmd,L"--test-hardware")){
+        int code=smoke(hwnd,!wcscmp(cmd,L"--test-warp"));DestroyWindow(hwnd);return code;
+    }
+    if(!v.gpu.init(hwnd)){v.gpu=Renderer{};if(!v.gpu.init(hwnd,true))return 3;}
+    v.primary.start(hwnd);v.secondary.start(hwnd);v.palette();DragAcceptFiles(hwnd,TRUE);
+    ShowWindow(hwnd,show);UpdateWindow(hwnd);
+    int count=0;auto args=CommandLineToArgvW(GetCommandLineW(),&count);
+    if(args&&count>1)v.open(args[1]);if(args)LocalFree(args);
+    MSG msg{};
+    while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
+    return int(msg.wParam);
+}
+int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR cmd,int show){
+    if(FAILED(OleInitialize(nullptr)))return 4;
+    int result=run(inst,cmd,show);OleUninitialize();return result;
+}
