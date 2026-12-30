@@ -1,0 +1,36 @@
+﻿# Exclude proprietary original Microsoft packages and extracted binaries
+/original/
+/analysis/
+*.msix
+*.msixbundle
+*.appx
+*.appxbundle
+*.eappx
+*.eappxbundle
+*.BlockMap
+*.xml.p7x
+
+# Exclude local build outputs and temporary files
+dist/
+bin/
+obj/
+*.exe
+*.dll
+*.pdb
+*.zip
+*.sha256
+*.tmp
+*.log
+*.user
+*.suo
+.vs/
+.vscode/
+
+# Exclude local sample media
+samples/*
+!samples/.gitkeep
+
+# OS metadata
+Thumbs.db
+Desktop.ini
+.DS_Store
