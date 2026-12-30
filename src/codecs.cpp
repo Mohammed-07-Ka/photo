@@ -1,6 +1,10 @@
 #include "image.h"
 #include <webp/decode.h>
+#include <lunasvg.h>
+#include <libheif/heif.h>
 #include <cstring>
+#include <cmath>
+#include <cctype>
 namespace lp {
 bool Frame::allocate(unsigned x,unsigned y){
     if(!x||!y||x>16384||y>16384||uint64_t(x)*y>100000000)return false;
@@ -80,5 +84,115 @@ bool rawDecode(const Byte* data,size_t n,const Str& t,Frame& out){
     int w=0,h=0;
     return t==L"webp"&&WebPGetInfo(data,n,&w,&h)&&out.allocate(w,h)&&
         WebPDecodeBGRAInto(data,n,(Byte*)out.px.data(),out.px.size()*4,w*4);
+}
+static bool hasTokenCI(const Byte* d,size_t n,const char* tok){
+    size_t len=strlen(tok);
+    if(n<len)return false;
+    for(size_t i=0;i+len<=n;i++){
+        size_t j=0;
+        while(j<len&&tolower((unsigned char)d[i+j])==tok[j])++j;
+        if(j==len)return true;
+    }
+    return false;
+}
+bool svgDecode(const Byte* data,size_t n,unsigned edge,bool dimensionsOnly,Frame& out){
+    // Offline-only SVG rasterizer: reject XML entity expansion / huge payloads.
+    if(!data||n<10||n>32u*1024u*1024u)return false;
+    size_t head=std::min<size_t>(n,4096);
+    if(!hasTokenCI(data,head,"<svg"))return false;
+    if(hasTokenCI(data,n,"<!entity"))return false;
+    auto doc=lunasvg::Document::loadFromData(reinterpret_cast<const char*>(data),n);
+    if(!doc)return false;
+    double nw=doc->width(),nh=doc->height();
+    if(!(nw>0.0)||!(nh>0.0)||!std::isfinite(nw)||!std::isfinite(nh))return false;
+    unsigned srcW=std::clamp<unsigned>(static_cast<unsigned>(std::lround(nw)),1,16384);
+    unsigned srcH=std::clamp<unsigned>(static_cast<unsigned>(std::lround(nh)),1,16384);
+    out.sourceW=srcW;out.sourceH=srcH;out.count=1;
+    if(dimensionsOnly){out.w=srcW;out.h=srcH;return true;}
+    unsigned tw=srcW,th=srcH;
+    unsigned targetMax=edge?edge:std::clamp<unsigned>(std::max(srcW,srcH),1024,4096);
+    if(edge||std::max(srcW,srcH)>targetMax||std::max(srcW,srcH)<1024){
+        double k=double(targetMax)/std::max(double(srcW),double(srcH));
+        tw=std::max(1u,static_cast<unsigned>(std::lround(srcW*k)));
+        th=std::max(1u,static_cast<unsigned>(std::lround(srcH*k)));
+    }
+    if(!out.allocate(tw,th))return false;
+    auto bmp=doc->renderToBitmap(int(tw),int(th));
+    if(bmp.isNull())return false;
+    const Byte* src=bmp.data();
+    int stride=bmp.stride();
+    // lunasvg/plutovg produces premultiplied ARGB32 (BGRA byte order on little-endian);
+    // unpremultiply to straight BGRA32 expected by Local Photos.
+    for(unsigned y=0;y<th;y++){
+        const Byte* row=src+size_t(y)*stride;
+        for(unsigned x=0;x<tw;x++){
+            unsigned b=row[x*4+0],g=row[x*4+1],r=row[x*4+2],a=row[x*4+3];
+            if(a>0&&a<255){
+                r=std::min(255u,(r*255u+a/2)/a);
+                g=std::min(255u,(g*255u+a/2)/a);
+                b=std::min(255u,(b*255u+a/2)/a);
+            }
+            out.px[size_t(y)*tw+x]=rgba(r,g,b,a);
+        }
+    }
+    return true;
+}
+bool heifDecode(const Byte* data,size_t n,unsigned index,bool dimensionsOnly,Frame& out){
+    if(!data||n<16)return false;
+    heif_context* ctx=heif_context_alloc();
+    if(!ctx)return false;
+    struct Guard {
+        heif_context* c=nullptr;
+        heif_image_handle* h=nullptr;
+        heif_image* im=nullptr;
+        ~Guard(){
+            if(im)heif_image_release(im);
+            if(h)heif_image_handle_release(h);
+            if(c)heif_context_free(c);
+        }
+    } g{ctx};
+    auto err=heif_context_read_from_memory_without_copy(ctx,data,n,nullptr);
+    if(err.code!=heif_error_Ok)return false;
+    int total=heif_context_get_number_of_top_level_images(ctx);
+    if(total<=0||index>=unsigned(total))return false;
+    out.count=unsigned(total);
+    heif_item_id id=0;
+    if(index==0){
+        err=heif_context_get_primary_image_handle(ctx,&g.h);
+        if(err.code!=heif_error_Ok)return false;
+    }else{
+        std::vector<heif_item_id> ids;
+        ids.resize(static_cast<size_t>(total));
+        int got=heif_context_get_list_of_top_level_image_IDs(ctx,ids.data(),total);
+        if(got<=int(index))return false;
+        id=ids[index];
+        err=heif_context_get_image_handle(ctx,id,&g.h);
+        if(err.code!=heif_error_Ok)return false;
+    }
+    int w=heif_image_handle_get_width(g.h),h=heif_image_handle_get_height(g.h);
+    if(w<=0||h<=0||unsigned(w)>16384||unsigned(h)>16384||uint64_t(w)*h>100000000)return false;
+    out.sourceW=unsigned(w);out.sourceH=unsigned(h);
+    if(dimensionsOnly){out.w=unsigned(w);out.h=unsigned(h);return true;}
+    heif_decoding_options* opts=heif_decoding_options_alloc();
+    if(opts){
+        opts->convert_hdr_to_8bit=1;
+        opts->ignore_transformations=0;
+    }
+    err=heif_decode_image(g.h,&g.im,heif_colorspace_RGB,heif_chroma_interleaved_RGBA,opts);
+    if(opts)heif_decoding_options_free(opts);
+    if(err.code!=heif_error_Ok||!g.im)return false;
+    int iw=heif_image_get_width(g.im,heif_channel_interleaved);
+    int ih=heif_image_get_height(g.im,heif_channel_interleaved);
+    int stride=0;
+    const uint8_t* plane=heif_image_get_plane_readonly(g.im,heif_channel_interleaved,&stride);
+    if(!plane||iw<=0||ih<=0||!out.allocate(unsigned(iw),unsigned(ih)))return false;
+    out.sourceW=unsigned(iw);out.sourceH=unsigned(ih);
+    for(unsigned y=0;y<out.h;y++){
+        const uint8_t* row=plane+size_t(y)*stride;
+        for(unsigned x=0;x<out.w;x++){
+            out.px[size_t(y)*out.w+x]=rgba(row[x*4+0],row[x*4+1],row[x*4+2],row[x*4+3]);
+        }
+    }
+    return true;
 }
 }

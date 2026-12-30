@@ -52,7 +52,7 @@ jobs:
             privacy.txt
 
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.0.0'
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: privacy-x64
     runs-on: windows-latest
     timeout-minutes: 10
@@ -65,6 +65,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
         run: |
           $ErrorActionPreference = 'Stop'
           gh run download $env:GITHUB_RUN_ID --name LocalPhotos-x64
@@ -75,18 +76,19 @@ jobs:
             $digest = (Get-FileHash $path).Hash.ToLowerInvariant()
             if ($expected -cnotcontains "$digest  $(Split-Path -Leaf $path)") { throw "Hash mismatch for $path" }
           }
-          @'
-          Local Photos v1.0.0 for Windows x64 (AVX2)
+          @"
+          Local Photos $env:TAG for Windows x64 (AVX2)
 
           Extract LocalPhotos-x64.zip and open LocalPhotos.exe. Registration is optional.
 
           - Native Windows viewer with local editing, filmstrip, EXIF and histogram.
+          - Offline SVG (LunaSVG), HEIC/HEIF (libheif + libde265), AVIF (libheif + libaom), WebP decode/encode, TGA, QOI, animated GIF, multipage TIFF, and Windows RAW WIC codecs (36 extensions).
           - Eight GPU filter previews including Sepia, Vintage and Matte. Arabic and English layouts.
-          - Save a PNG or JPEG copy. JPEG metadata retention is opt-in.
-          - No updater, account, cloud integration or runtime downloads.
+          - Save a PNG, JPEG or WebP copy. JPEG metadata retention is opt-in.
+          - No updater, account, cloud integration, WebView2, AI models or runtime downloads.
 
-          Compare the archive and extracted executable with SHA256SUMS.txt. RAW, HEIC and AVIF require local codecs. Windows 11 and all camera models have not been verified.
-          '@ | Set-Content notes.md -Encoding utf8
-          gh release create v1.0.0 LocalPhotos-x64.zip SHA256SUMS.txt --verify-tag --title "Local Photos v1.0.0" --notes-file notes.md
+          Compare the archive and extracted executable with SHA256SUMS.txt. Windows 11 and all camera RAW models have not been verified.
+          "@ | Set-Content notes.md -Encoding utf8
+          gh release create $env:TAG LocalPhotos-x64.zip SHA256SUMS.txt --verify-tag --title "Local Photos $env:TAG" --notes-file notes.md
           if ($LASTEXITCODE) { throw 'Release publishing failed' }
-          gh release view v1.0.0 --json tagName,url,isDraft,assets
+          gh release view $env:TAG --json tagName,url,isDraft,assets

@@ -15,7 +15,10 @@ struct Frame {
     void histogram();
 };
 using Picture=std::shared_ptr<Frame>;
+bool isRawExt(const Str& t);
 Picture decode(const Str& path,unsigned index=0,unsigned maxEdge=0,bool dimensionsOnly=false,Picture previous={});
 bool save(const Frame& image,const Str& source,const Str& dest,bool replace,bool keepExif);
-bool rawDecode(const unsigned char* data,size_t size, const Str& type,Frame& out);
+bool rawDecode(const unsigned char* data,size_t size,const Str& type,Frame& out);
+bool svgDecode(const unsigned char* data,size_t size,unsigned edge,bool dimensionsOnly,Frame& out);
+bool heifDecode(const unsigned char* data,size_t size,unsigned index,bool dimensionsOnly,Frame& out);
 }

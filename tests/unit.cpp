@@ -8,7 +8,7 @@ int wmain(int argc,wchar_t** argv){
     for(auto bad:{L"\\\\host\\share",L"//host/share",L"\\\\?\\C:\\test",L"https://host",L"C:\\..\\test",L"C:\\file:stream",L"..\\file"})
         CHECK(!local(bad));
     for(auto n:{L".",L"nul.jpg",L"CON",L"COM1.foo",L"AUX ",L"abc\\foo",L"test:123",L"a."})CHECK(!validName(n));
-    CHECK(supported(L"صورة.JpG")&&!supported(L"a.svg"));
+    CHECK(supported(L"صورة.JpG")&&supported(L"a.svg")&&supported(L"x.heic")&&supported(L"x.avif")&&supported(L"x.3fr")&&!supported(L"a.exe"));
     CHECK(parent(L"C:\\img.png")==L"C:\\");
     wchar_t path[MAX_PATH]{}; GetModuleFileNameW(nullptr,path,MAX_PATH);
     CHECK(readFile(path));
@@ -22,7 +22,14 @@ int wmain(int argc,wchar_t** argv){
     CHECK(!rawDecode(tga,sizeof tga-1,L"tga",data));
     CHECK(rawDecode(tga,sizeof tga,L"tga",data));
     CHECK(SUCCEEDED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)));
-    for(auto end:{L".png",L".jpg"}){
+    // Verify offline SVG rasterization + reject XML entity expansion.
+    const char svgOk[]="<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"64\" height=\"64\"><rect width=\"64\" height=\"64\" fill=\"#00ff00\"/></svg>";
+    Frame svgFrame;
+    CHECK(svgDecode(reinterpret_cast<const unsigned char*>(svgOk),sizeof(svgOk)-1,64,false,svgFrame));
+    CHECK(svgFrame.w==64&&svgFrame.h==64&&((svgFrame.px[100]>>8)&255)>240&&((svgFrame.px[100]>>24)&255)==255);
+    const char svgBad[]="<!DOCTYPE svg [<!ENTITY x \"bomb\">]><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"></svg>";
+    CHECK(!svgDecode(reinterpret_cast<const unsigned char*>(svgBad),sizeof(svgBad)-1,0,false,svgFrame));
+    for(auto end:{L".png",L".jpg",L".webp"}){
         Str dest=Str(path)+std::to_wstring(GetCurrentProcessId())+end;
         CHECK(save(data,path,dest,false,false));
         CHECK(!save(data,path,dest,false,false));
@@ -33,6 +40,10 @@ int wmain(int argc,wchar_t** argv){
         CHECK(save(data,dest,dest,true,false));
         CHECK(DeleteFileW(dest.c_str()));
     }
+    // Verify HEIC/AVIF container reader rejects invalid buffers cleanly.
+    const unsigned char notHeif[]="not a valid heif/avif container!";
+    Frame hf;
+    CHECK(!heifDecode(notHeif,sizeof(notHeif),0,false,hf));
     bool fixtures=argc>1&&Str(argv[1])==L"--fixtures";
     for(int i=fixtures?2:1;i<argc;i++){
         auto image=decode(argv[i]);

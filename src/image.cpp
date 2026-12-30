@@ -1,9 +1,17 @@
 #include "image.h"
 #include <wincodec.h>
 #include <wrl/client.h>
+#include <webp/encode.h>
 #include <cmath>
 #include <limits>
 namespace lp {
+bool isRawExt(const Str& t){
+    static const Str raw=L"|3fr|ari|arw|bay|cap|cr2|cr3|crw|dcs|dcr|drf|eip|erf|fff|iiq|k25|kdc|mef|mos|mrw|nef|nrw|orf|ori|pef|ptx|pxn|raf|raw|rw2|rwl|sr2|srf|srw|x3f|dng|";
+    return raw.find(L"|"+t+L"|")!=Str::npos;
+}
+// Signed Microsoft system RAW decoders (Vendor = GUID_VendorMicrosoft).
+static const CLSID CLSID_MsRawImageDecoder={0x41945702,0x8302,0x44A6,{0x94,0x45,0xAC,0x98,0xE8,0xAF,0xA0,0x86}};
+static const CLSID CLSID_MsCameraRawDecoder={0x5FDD51E2,0xA9D0,0x44CE,{0x8C,0x8D,0x16,0x2B,0xA0,0xC5,0x91,0xA0}};
 using Microsoft::WRL::ComPtr;
 template<class T>using Com=ComPtr<T>;
 struct Mapping {
@@ -76,6 +84,17 @@ static bool openWic(IWICImagingFactory* f,Mapping& m,const Str& t,Com<IWICBitmap
     if(t==L"wdp"||t==L"hdp"||t==L"jxr")cls=&CLSID_WICWmpDecoder;
     if(cls)return SUCCEEDED(CoCreateInstance(*cls,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&d)))&&
         SUCCEEDED(d->Initialize(stream.Get(),WICDecodeMetadataCacheOnDemand));
+    if(isRawExt(t)){
+        for(const CLSID* rawCls:{&CLSID_MsRawImageDecoder,&CLSID_MsCameraRawDecoder}){
+            d.Reset();
+            if(SUCCEEDED(CoCreateInstance(*rawCls,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&d)))&&
+               SUCCEEDED(d->Initialize(stream.Get(),WICDecodeMetadataCacheOnDemand)))return true;
+            LARGE_INTEGER zero{};
+            IStream* rawStream=stream.Get();
+            rawStream->Seek(zero,STREAM_SEEK_SET,nullptr);
+        }
+        d.Reset();
+    }
     return SUCCEEDED(f->CreateDecoderFromStream(stream.Get(),&GUID_VendorMicrosoft,WICDecodeMetadataCacheOnDemand,&d));
 }
 static bool pixels(IWICImagingFactory* f,Com<IWICBitmapSource> b,Frame& out,UINT edge){
@@ -136,7 +155,9 @@ Picture decode(const Str& path,unsigned index,unsigned edge,bool dimensionsOnly,
     Mapping m(path);if(!m.data)return {};
     auto t=ext(path);auto out=std::make_shared<Frame>();Com<IWICImagingFactory> f;
     if(!factory(f))return {};
-    if(t==L"webp"||t==L"qoi"||t==L"tga"){
+    if(t==L"svg"){
+        if(!svgDecode(m.data,m.size,edge,dimensionsOnly,*out))return {};
+    }else if(t==L"webp"||t==L"qoi"||t==L"tga"){
         if(!rawDecode(m.data,m.size,t,*out))return {};
         out->sourceW=out->w;out->sourceH=out->h;
         if(edge&&std::max(out->w,out->h)>edge){
@@ -144,6 +165,16 @@ Picture decode(const Str& path,unsigned index,unsigned edge,bool dimensionsOnly,
             if(FAILED(f->CreateBitmapFromMemory(out->w,out->h,GUID_WICPixelFormat32bppBGRA,out->w*4,out->w*out->h*4,(BYTE*)out->px.data(),&src)))return {};
             auto thumbnail=std::make_shared<Frame>();
             if(!pixels(f.Get(),src,*thumbnail,edge))return {};
+            out=thumbnail;
+        }
+    }else if((t==L"heic"||t==L"heif"||t==L"avif")&&heifDecode(m.data,m.size,index,dimensionsOnly,*out)){
+        if(!edge&&!dimensionsOnly){out->histogram();}
+        if(edge&&!dimensionsOnly&&std::max(out->w,out->h)>edge){
+            Com<IWICBitmap> src;
+            if(FAILED(f->CreateBitmapFromMemory(out->w,out->h,GUID_WICPixelFormat32bppBGRA,out->w*4,out->w*out->h*4,(BYTE*)out->px.data(),&src)))return {};
+            auto thumbnail=std::make_shared<Frame>();
+            if(!pixels(f.Get(),src,*thumbnail,edge))return {};
+            thumbnail->count=out->count;
             out=thumbnail;
         }
     }else{
@@ -199,37 +230,52 @@ static bool copyExif(IWICBitmapFrameEncode* enc,IWICImagingFactory* f,const Str&
 bool save(const Frame& im,const Str& src,const Str& dest,bool replace,bool keep)try{
     Str t=ext(dest);
     bool jpg=t==L"jpg"||t==L"jpeg";
-    if((!jpg&&t!=L"png")||!im.w||!im.h||!local(src)||!local(parent(dest),true)||!validName(name(dest))||
+    bool webp=t==L"webp";
+    if((!jpg&&!webp&&t!=L"png")||!im.w||!im.h||!local(src)||!local(parent(dest),true)||!validName(name(dest))||
        dest.size()>=MAX_PATH|| (replace&&(src!=dest||!local(dest)))||(!replace&&GetFileAttributesW(dest.c_str())!=INVALID_FILE_ATTRIBUTES))return false;
-    Com<IWICImagingFactory> f;Com<IStream> stream;Com<IWICBitmapEncoder> enc;Com<IWICBitmapFrameEncode> frame;
-    if(!factory(f)||FAILED(CreateStreamOnHGlobal(nullptr,TRUE,&stream))||
-       FAILED(f->CreateEncoder(jpg?GUID_ContainerFormatJpeg:GUID_ContainerFormatPng,nullptr,&enc))||
-       FAILED(enc->Initialize(stream.Get(),WICBitmapEncoderNoCache))||FAILED(enc->CreateNewFrame(&frame,nullptr))||
-       FAILED(frame->Initialize(nullptr))||FAILED(frame->SetSize(im.w,im.h)))return false;
-    auto fmt=jpg?GUID_WICPixelFormat24bppBGR:GUID_WICPixelFormat32bppBGRA;
-    auto expected=fmt;
-    if(FAILED(frame->SetPixelFormat(&fmt))||fmt!=expected)return false;
-    if(keep&&(!jpg||!copyExif(frame.Get(),f.Get(),src)))return false;
-    if(jpg){
-        std::vector<BYTE> line(im.w*3);
-        for(UINT y=0;y<im.h;y++){
-            for(UINT x=0;x<im.w;x++){
-                auto c=im.px[y*im.w+x]; unsigned a=c>>24;
-                for(UINT k=0;k<3;k++)line[x*3+k]=BYTE((c&255)*a/255+255-a),c>>=8;
-            }
-            if(FAILED(frame->WritePixels(1,im.w*3,im.w*3,line.data())))return false;
-        }
-    }else if(FAILED(frame->WritePixels(im.h,im.w*4,im.w*im.h*4,(BYTE*)im.px.data())))return false;
-    if(FAILED(frame->Commit())||FAILED(enc->Commit()))return false;
-    HGLOBAL mem{};STATSTG stat{};
-    if(FAILED(GetHGlobalFromStream(stream.Get(),&mem))||FAILED(stream->Stat(&stat,STATFLAG_NONAME))||stat.cbSize.HighPart)return false;
+    if(keep&&!jpg)return false;
     auto temp=join(parent(dest),L".lp-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64())+L".tmp");
     bool ok=false;
-    {
-        Handle h(CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
-        if(!h)return false;
-        DWORD written=0; auto data=GlobalLock(mem);
-        if(data){ok=WriteFile(h.h,data,stat.cbSize.LowPart,&written,nullptr)&&written==stat.cbSize.LowPart&&FlushFileBuffers(h.h);GlobalUnlock(mem);}
+    if(webp){
+        uint8_t* encoded=nullptr;
+        size_t encSize=WebPEncodeBGRA(reinterpret_cast<const uint8_t*>(im.px.data()),int(im.w),int(im.h),int(im.w*4),90.0f,&encoded);
+        if(!encoded||!encSize||encSize>0x7FFFFFFFu){if(encoded)WebPFree(encoded);return false;}
+        {
+            Handle h(CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
+            if(!h){WebPFree(encoded);return false;}
+            DWORD written=0;
+            ok=WriteFile(h.h,encoded,DWORD(encSize),&written,nullptr)&&written==DWORD(encSize)&&FlushFileBuffers(h.h);
+        }
+        WebPFree(encoded);
+    }else{
+        Com<IWICImagingFactory> f;Com<IStream> stream;Com<IWICBitmapEncoder> enc;Com<IWICBitmapFrameEncode> frame;
+        if(!factory(f)||FAILED(CreateStreamOnHGlobal(nullptr,TRUE,&stream))||
+           FAILED(f->CreateEncoder(jpg?GUID_ContainerFormatJpeg:GUID_ContainerFormatPng,nullptr,&enc))||
+           FAILED(enc->Initialize(stream.Get(),WICBitmapEncoderNoCache))||FAILED(enc->CreateNewFrame(&frame,nullptr))||
+           FAILED(frame->Initialize(nullptr))||FAILED(frame->SetSize(im.w,im.h)))return false;
+        auto fmt=jpg?GUID_WICPixelFormat24bppBGR:GUID_WICPixelFormat32bppBGRA;
+        auto expected=fmt;
+        if(FAILED(frame->SetPixelFormat(&fmt))||fmt!=expected)return false;
+        if(keep&&!copyExif(frame.Get(),f.Get(),src))return false;
+        if(jpg){
+            std::vector<BYTE> line(im.w*3);
+            for(UINT y=0;y<im.h;y++){
+                for(UINT x=0;x<im.w;x++){
+                    auto c=im.px[y*im.w+x]; unsigned a=c>>24;
+                    for(UINT k=0;k<3;k++)line[x*3+k]=BYTE((c&255)*a/255+255-a),c>>=8;
+                }
+                if(FAILED(frame->WritePixels(1,im.w*3,im.w*3,line.data())))return false;
+            }
+        }else if(FAILED(frame->WritePixels(im.h,im.w*4,im.w*im.h*4,(BYTE*)im.px.data())))return false;
+        if(FAILED(frame->Commit())||FAILED(enc->Commit()))return false;
+        HGLOBAL mem{};STATSTG stat{};
+        if(FAILED(GetHGlobalFromStream(stream.Get(),&mem))||FAILED(stream->Stat(&stat,STATFLAG_NONAME))||stat.cbSize.HighPart)return false;
+        {
+            Handle h(CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
+            if(!h)return false;
+            DWORD written=0; auto data=GlobalLock(mem);
+            if(data){ok=WriteFile(h.h,data,stat.cbSize.LowPart,&written,nullptr)&&written==stat.cbSize.LowPart&&FlushFileBuffers(h.h);GlobalUnlock(mem);}
+        }
     }
     if(ok&&local(temp)&&local(parent(dest),true)&&(!replace||local(dest))&&
        MoveFileExW(temp.c_str(),dest.c_str(),MOVEFILE_WRITE_THROUGH|(replace?MOVEFILE_REPLACE_EXISTING:0)))return true;

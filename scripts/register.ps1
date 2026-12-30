@@ -18,7 +18,7 @@ Set-Item -LiteralPath $prog -Value 'Local Photos image'
 New-Item "$base\FileAssociations" -Force | Out-Null
 Set-ItemProperty $base ApplicationName 'Local Photos'
 Set-ItemProperty $base ApplicationDescription 'Offline image viewer'
-foreach($ext in 'jpg jpeg jfif jpe png bmp ico wdp jxr hdp tif tiff gif webp tga qoi dng cr2 cr3 nef arw orf rw2 raf srw pef heic heif avif'.Split(' ')){
+foreach($ext in 'jpg jpeg jfif jpe png bmp ico wdp jxr hdp tif tiff gif webp tga qoi svg heic heif avif 3fr ari arw bay cap cr2 cr3 crw dcs dcr drf eip erf fff iiq k25 kdc mef mos mrw nef nrw orf ori pef ptx pxn raf raw rw2 rwl sr2 srf srw x3f dng'.Split(' ')){
     Set-ItemProperty "$base\FileAssociations" ".$ext" 'LocalPhotos.Image'
 }
 if(!(Test-Path $apps)){New-Item $apps | Out-Null}

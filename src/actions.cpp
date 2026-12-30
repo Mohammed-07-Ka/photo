@@ -17,12 +17,19 @@ bool Viewer::write(bool replace){
         if(photo->count!=1||(!jpg&&t!=L"png")){fail();return false;}
         if(ask(tr(L"Permanently replace the original file?",L"استبدال الملف الأصلي نهائيًا؟")+L"\n"+path,MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES)return false;
     }else{
-        int choice=ask(tr(L"Save as PNG? Choose No for JPEG on white.",L"حفظ بصيغة PNG؟ اختر «لا» لصيغة JPEG بخلفية بيضاء."),MB_YESNOCANCEL);
-        if(choice==IDCANCEL)return false;
-        jpg=choice==IDNO;
+        HMENU fmtMenu=CreatePopupMenu();
+        AppendMenuW(fmtMenu,MF_STRING,1,tr(L"PNG (lossless, alpha)",L"PNG (دون فقد، شفافية)").c_str());
+        AppendMenuW(fmtMenu,MF_STRING,2,tr(L"JPEG (white background)",L"JPEG (خلفية بيضاء)").c_str());
+        AppendMenuW(fmtMenu,MF_STRING,3,tr(L"WebP (compact, alpha)",L"WebP (مضغوط، شفافية)").c_str());
+        POINT mp{};GetCursorPos(&mp);
+        int choice=TrackPopupMenu(fmtMenu,TPM_RETURNCMD|TPM_NONOTIFY|(ar?TPM_LAYOUTRTL:0),mp.x,mp.y,0,win,nullptr);
+        DestroyMenu(fmtMenu);
+        if(!choice)return false;
+        jpg=choice==2;
+        const wchar_t* suffix=choice==1?L".png":(choice==2?L".jpg":L".webp");
         Str stem=path.substr(0,path.find_last_of(L'.'))+L"-edited";
         int n=1;
-        do{target=stem+(n==1?Str{}:L"-"+num(n))+(jpg?L".jpg":L".png");++n;}
+        do{target=stem+(n==1?Str{}:L"-"+num(n))+suffix;++n;}
         while(n<10000&&GetFileAttributesW(target.c_str())!=INVALID_FILE_ATTRIBUTES);
     }
     if(keep&&(!jpg||(t!=L"jpg"&&t!=L"jpeg"))){

@@ -3,7 +3,15 @@ from pathlib import Path
 import os, re, sys, hashlib, zipfile, json, functools
 import pefile
 
-allowed = {"localphotos.exe", "licenses/webp/copying", "licenses/webp/patents", "register.ps1"}
+allowed = {
+    "localphotos.exe",
+    "licenses/webp/copying", "licenses/webp/patents",
+    "licenses/plutovg/license", "licenses/lunasvg/license",
+    "licenses/libde265/copying",
+    "licenses/aom/license", "licenses/aom/patents",
+    "licenses/libheif/copying",
+    "register.ps1",
+}
 system = set("""kernel32 user32 shell32 ole32 oleaut32 gdi32 advapi32 comdlg32
 shlwapi propsys windowscodecs dxgi d2d1 d3d11 dwrite dwmapi comctl32
 msvcrt ucrtbase ntdll bcrypt crypt32 version imm32 winspool usp10""".split())

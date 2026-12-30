@@ -9,7 +9,7 @@ Str ext(const Str& s){
     n.erase(0,i+1); for(auto& c:n)c=(wchar_t)towlower(c);return n;
 }
 bool supported(const Str& s){
-    static const Str types=L"|jpg|jpeg|jfif|jpe|png|bmp|ico|wdp|jxr|hdp|tif|tiff|gif|webp|tga|qoi|dng|cr2|cr3|nef|arw|orf|rw2|raf|srw|pef|heic|heif|avif|";
+    static const Str types=L"|jpg|jpeg|jfif|jpe|png|bmp|ico|wdp|jxr|hdp|tif|tiff|gif|webp|tga|qoi|svg|heic|heif|avif|3fr|ari|arw|bay|cap|cr2|cr3|crw|dcs|dcr|drf|eip|erf|fff|iiq|k25|kdc|mef|mos|mrw|nef|nrw|orf|ori|pef|ptx|pxn|raf|raw|rw2|rwl|sr2|srf|srw|x3f|dng|";
     return types.find(L"|"+ext(s)+L"|")!=Str::npos;
 }
 bool validName(const Str& n){
