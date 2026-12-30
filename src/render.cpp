@@ -90,10 +90,12 @@ bool Renderer::process(Picture im,const Edit& e){
     auto uv=[&](float x,float y){
         x-=.5f;y-=.5f;
         if(e.flipX)x=-x;if(e.flipY)y=-y;
+        for(int i=0;i<e.angle;i++){std::swap(x,y);y=-y;}
+        // Straighten about the full image center before applying the crop.
+        x=e.crop.left+(x+.5f)*(e.crop.right-e.crop.left)-.5f;
+        y=e.crop.top+(y+.5f)*(e.crop.bottom-e.crop.top)-.5f;
         float a=-e.values[10]*.78539816f,cs=cosf(a),sn=sinf(a);
-        float X=(x*sz.cx*cs-y*sz.cy*sn)/sz.cx,Y=(x*sz.cx*sn+y*sz.cy*cs)/sz.cy;
-        for(int i=0;i<e.angle;i++){std::swap(X,Y);Y=-Y;}
-        return Point{e.crop.left+(X+.5f)*(e.crop.right-e.crop.left),e.crop.top+(Y+.5f)*(e.crop.bottom-e.crop.top)};
+        return Point{.5f+x*cs-y*sn*im->h/im->w,.5f+x*sn*im->w/im->h+y*cs};
     };
     auto o=uv(0,0),u=uv(1,0),v=uv(0,1);
     float params[20]={u.x-o.x,u.y-o.y,v.x-o.x,v.y-o.y,o.x,o.y,1.f/im->w,1.f/im->h};
@@ -115,8 +117,8 @@ bool Renderer::process(Picture im,const Edit& e){
 }
 void Renderer::stroke(const Stroke& m,float x,float y,float W,float H){
     if(m.points.empty())return;
-    float thick=std::max(2.f,std::min(W,H)*.004f);
-    brush->SetColor(m.tool==2?D2D1::ColorF(0xffda16,.42f):D2D1::ColorF(0xf34e47));
+    float thick=std::max(.5f,std::min(W,H)*m.thickness/900);
+    brush->SetColor(D2D1::ColorF(m.color,m.tool==2?.42f:1.f));
     auto p=[&](Point a){return Point{x+a.x*W,y+a.y*H};};
     auto a=p(m.points.front()),b=p(m.points.back());
     Rect r{std::min(a.x,b.x),std::min(a.y,b.y),std::max(a.x,b.x),std::max(a.y,b.y)};
@@ -127,8 +129,13 @@ void Renderer::stroke(const Stroke& m,float x,float y,float W,float H){
         for(float t:{theta-.5f,theta+.5f})line(b,{b.x-6*thick*cosf(t),b.y-6*thick*sinf(t)});
     }else if(m.tool==5)dc->DrawEllipse(D2D1::Ellipse({(a.x+b.x)/2,(a.y+b.y)/2},(r.right-r.left)/2,(r.bottom-r.top)/2),brush.Get(),thick);
     else{
-        if(m.tool==2)thick*=5;
-        for(auto k:m.points){line(a,p(k));a=p(k);}
+        if(m.tool==2)thick*=4;
+        for(auto k:m.points){
+            auto b=p(k);
+            if(m.tool==1)dc->FillEllipse(D2D1::Ellipse(b,thick/2,thick/2),brush.Get());
+            if(a.x!=b.x||a.y!=b.y)line(a,b);
+            a=b;
+        }
     }
 }
 Picture Renderer::readback()try{

@@ -4,6 +4,7 @@ void Viewer::open(Str p){
     bool dirPath=local(p,true);
     if(!dirPath&&(!local(p)||!supported(p))){fail();return;}
     if(!abandon())return;
+    if(panel==2)panel=0;
     slides=false;playing=false;primary.cancel();secondary.cancel();scanning=false;
     folder=dirPath?p:parent(p);files.clear();index=first=0;
     path=dirPath?Str{}:p;thumbs.clear();pending.clear();last.reset();lastPath.clear();
@@ -43,7 +44,7 @@ void Viewer::schedule(){
 void Viewer::load(unsigned part,bool animate){
     primary.cancel();busy=true;error.clear();
     if(!animate){
-        zoom=panX=panY=0;tool=0;gps=compare=false;
+        zoom=panX=panY=0;tool=0;gps=compare=false;cards={};tab=TabCrop;
         playing=false;edit={};undo.clear();redo.clear();
         photo.reset();gpu.clear();
         SetWindowTextW(win,(name(path)+L"  —  Local Photos").c_str());
@@ -56,7 +57,7 @@ void Viewer::load(unsigned part,bool animate){
             error=tr(L"Unavailable or invalid image • check local codecs",L"صورة تالفة أو غير متاحة • تحقق من الكودك المحلي");
         }else{
             refresh=true;
-            if(!animate)playing=photo->gif&&photo->count>1;
+            if(!animate)playing=panel!=2&&photo->gif&&photo->count>1;
         }
         redraw();schedule();
     };

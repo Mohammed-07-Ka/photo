@@ -46,5 +46,56 @@ int viewerTest(Viewer& v){
         if(v.changed()||v.edit.angle)return 25;
         v.command(Info);v.paint();v.command(Info);
     }
+    // Keep both arrows available in the viewer so hiding them in edit mode is tested.
+    v.files={{L"one.png"},{L"sample.png"},{L"three.png"}};v.index=1;
+    for(auto& file:v.files)v.thumbs[file.path]=v.photo;
+    auto verify=[&]{
+        if(!v.gpu.preview||v.hits.empty())return false;
+        for(auto& a:v.hits){
+            auto r=a.box;
+            if(r.top<0||r.left<0||r.right>v.gpu.w+.1f||r.bottom>v.gpu.h+.1f||width(r)<=0||height(r)<=0)return false;
+            if(v.panel==2&&(a.id>=Thumb||a.id==Prev||a.id==Next||a.id==Strip))return false;
+            for(auto& b:v.hits){
+                if(&a==&b)continue;
+                if(std::min(r.right,b.box.right)>std::max(r.left,b.box.left)+.1f&&
+                   std::min(r.bottom,b.box.bottom)>std::max(r.top,b.box.top)+.1f)return false;
+            }
+        }
+        return true;
+    };
+    for(float dpi:{1.f,1.5f,2.f}){
+        v.dpi=dpi;v.ar=dpi==1.5f;v.palette();
+        if(!v.gpu.resize(UINT(710*dpi),UINT(502*dpi)))return 26;
+        v.paint();if(!verify())return 27;
+        v.command(ToggleEdit);
+        for(int id=TabCrop;id<=TabMarkup;id++){
+            v.command(id);v.paint();if(!verify())return 28;
+            if(id==TabFilter)for(auto& card:v.cards)if(!card)return 29;
+        }
+        v.command(Swatch+3);v.command(Tool+1);
+        Point a{v.image.left+32,v.image.top+32};
+        v.mouseDown(a);v.mouseUp({a.x+12,a.y+12});
+        if(v.edit.marks.size()!=1||v.edit.marks[0].color!=penColors[3])return 30;
+        v.command(Undo);v.command(TabCrop);v.paint();
+        for(int i:{1,2,4,8,5,6,9,10}){
+            Rect r=v.cropRect();
+            float x=i&1?r.left:i&2?r.right:(r.left+r.right)/2;
+            float y=i&4?r.top:i&8?r.bottom:(r.top+r.bottom)/2;
+            if(v.grip({x,y})!=i)return 31;
+            v.mouseDown({x,y});
+            v.mouseUp({x+(i&1?20.f:-20.f),y+(i&4?20.f:-20.f)});
+            if(!v.changed()||width(v.cropRect())<=0||height(v.cropRect())<=0)return 32;
+            v.command(Undo);
+        }
+        v.command(Rotate);v.command(FlipX);v.paint();v.command(Ratio+4);
+        Rect crop=v.cropRect();if(fabsf(width(crop)/height(crop)-4.f/3)>.001f)return 33;
+        v.command(TabAdjust);v.paint();
+        auto s=v.gpu.preview->GetPixelSize();
+        if(s.width!=540||s.height!=405)return 34;
+        v.command(Compare);v.paint();
+        if(v.gpu.preview->GetPixelSize().width!=960)return 35;
+        v.command(Undo);v.command(Undo);v.command(Undo);v.command(ToggleEdit);
+        if(v.changed()||v.compare||v.panel)return 36;
+    }
     return 0;
 }

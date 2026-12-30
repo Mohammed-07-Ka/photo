@@ -51,23 +51,24 @@ void Viewer::popup(int id){
         add(Fullscreen,tr(L"Full screen    F11",L"ملء الشاشة    F11"));
         add(Theme,theme==0?tr(L"Theme: system",L"السمة: النظام"):theme==1?tr(L"Theme: dark",L"السمة: داكنة"):tr(L"Theme: light",L"السمة: فاتحة"));
         add(Language,ar?L"English":L"العربية");
-    }else if(id==Crop){
-        int k=Ratio;for(auto text:{tr(L"Free",L"حر"),tr(L"Original",L"الأصلي"),Str(L"16:9"),Str(L"9:16"),Str(L"4:3"),Str(L"3:2"),Str(L"5:4"),Str(L"1:1")})add(k++,text);
-    }else if(id==Markup){
-        add(Tool,tr(L"Pan",L"تحريك"));add(Tool+1,tr(L"Pen",L"قلم"));add(Tool+2,tr(L"Highlighter",L"مبرز"));
-        add(Tool+3,tr(L"Rectangle",L"مستطيل"));add(Tool+4,tr(L"Arrow",L"سهم"));add(Tool+5,tr(L"Ellipse",L"بيضاوي"));
-        add(Tool+6,tr(L"Erase stroke",L"مسح رسمة"));
     }else{
-        add(Filter,tr(L"Natural",L"طبيعي"));add(Filter+1,tr(L"Noir",L"أبيض وأسود"));add(Filter+2,tr(L"Warm",L"دافئ"));
-        add(Filter+3,tr(L"Cool",L"بارد"));add(Filter+4,tr(L"Vivid",L"زاهٍ"));
+        add(Save,tr(L"Save copy    Ctrl+S",L"حفظ نسخة    Ctrl+S"));
+        add(Overwrite,tr(L"Replace…",L"استبدال الأصل…"));sep();
+        add(Metadata,tr(L"Keep EXIF and GPS (JPEG)",L"الاحتفاظ ببيانات EXIF وGPS ‏(JPEG)"),keep);
     }
     POINT p;GetCursorPos(&p);
-    int k=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|(ar?TPM_LAYOUTRTL:0),p.x,p.y,0,win,nullptr);
+    if(id==SaveOptions){
+        for(auto& hit:hits)if(hit.id==id){
+            p={LONG(ar?hit.box.left:hit.box.right),LONG(hit.box.bottom+5*dpi)};
+            ClientToScreen(win,&p);break;
+        }
+    }
+    int k=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|(id==SaveOptions&&!ar?TPM_RIGHTALIGN:0)|(ar?TPM_LAYOUTRTL:0),p.x,p.y,0,win,nullptr);
     DestroyMenu(menu);
     if(k)command(k);
 }
 void Viewer::toggleFull(){
-    full=!full;
+    full=!full;refresh=true;
     if(full){
         GetWindowPlacement(win,&saved);
         MONITORINFO m{sizeof m};GetMonitorInfoW(MonitorFromWindow(win,MONITOR_DEFAULTTONEAREST),&m);
@@ -81,6 +82,7 @@ void Viewer::toggleFull(){
 }
 void Viewer::command(int id){
     Point mid{(stage.left+stage.right)/2,(stage.top+stage.bottom)/2};
+    if(panel==2&&(id>=Thumb||id==Strip||id==Prev||id==Next||id==Slides||id==Play))return;
     if(id>=Thumb){move(id-Thumb);return;}
     if(id>=SortName&&id<=SortArea){sort=id-SortName;scan();return;}
     switch(id){
@@ -102,24 +104,27 @@ void Viewer::command(int id){
     default:break;
     }
     if(!photo||busy)return;
+    if(id>=TabCrop&&id<=TabMarkup){
+        if(tab!=id||compare){
+            tab=id;tool=tab==TabMarkup?1:0;compare=false;zoom=panX=panY=0;
+            cards={};refresh=true;redraw();
+        }
+        return;
+    }
     if(id>=Tool&&id<=Tool+6){tool=id-Tool;compare=false;refresh=true;redraw();return;}
-    if(id>=Ratio&&id<Ratio+8){
-        float ratios[]={0,float(photo->w)/photo->h,16.f/9,9.f/16,4.f/3,1.5f,1.25f,1};
-        tool=-1;ratio=ratios[id-Ratio];compare=false;refresh=true;redraw();return;
-    }
-    if(id>=Filter&&id<=Filter+4){
-        record();std::fill_n(edit.values.begin(),10,0.f);
-        switch(id-Filter){
-        case 1:edit.values[5]=-1;edit.values[2]=.2f;break;
-        case 2:edit.values[6]=.55f;edit.values[0]=.1f;break;
-        case 3:edit.values[6]=-.45f;edit.values[2]=.12f;break;
-        case 4:edit.values[5]=.48f;edit.values[2]=.18f;edit.values[8]=.1f;break;
-        }return;
-    }
+    if(id>=Swatch&&id<Swatch+8){inkColor=id-Swatch;if(tool==6)tool=1;redraw();return;}
+    if(id>=Ratio&&id<Ratio+8){if(compare){compare=false;refresh=true;paint();}chooseRatio(id-Ratio);return;}
+    if(id>=Filter&&id<=Filter+4){record();setPreset(edit,id-Filter);return;}
     switch(id){
-    case ToggleEdit:case Info:
-        panel=panel==(id==Info?1:2)?0:(id==Info?1:2);tool=0;compare=false;refresh=true;
-        if(panel==2){slides=false;playing=false;schedule();}break;
+    case SaveOptions:popup(id);return;
+    case CancelEdit:
+        if(changed()&&ask(tr(L"Discard all edits?",L"تجاهل كل التعديلات؟"),MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)!=IDYES)return;
+        edit={};undo.clear();redo.clear();zoom=panX=panY=0;
+        [[fallthrough]];
+    case ToggleEdit:case Info:case CloseIcon:
+        panel=id==CloseIcon?0:panel==(id==Info?1:2)?0:(id==Info?1:2);
+        tool=0;compare=false;refresh=true;cards={};
+        if(panel==2){tab=TabCrop;zoom=panX=panY=0;slides=false;playing=false;schedule();}break;
     case Gps:gps=!gps;break;
     case Actual:zoomTo(1,mid);break;
     case Fit:zoomTo(0,mid);break;
@@ -129,6 +134,9 @@ void Viewer::command(int id){
         break;
     case Play:if(photo->gif&&photo->count>1&&!changed()){playing=!playing;schedule();}break;
     case Copy:case CopyPath:case Print:{
+        if(id!=CopyPath&&(cropping()||refresh||compare)){
+            refresh=true;if(!gpu.process(photo,edit)){fail();break;}
+        }
         auto p=id==CopyPath?Picture{}:gpu.readback();
         if(id==Print){
             if(!p||!printLocal(win,*p))ask(tr(L"No local USB/LPT printer selected.",L"لم يتم اختيار طابعة USB أو LPT محلية."));
@@ -155,7 +163,11 @@ void Viewer::command(int id){
     }
     case Metadata:keep=!keep;break;
     case Save:case Overwrite:write(id==Overwrite);break;
-    case Rotate:record();edit.angle=(edit.angle+1)%4;std::swap(edit.width,edit.height);zoom=0;break;
+    case Rotate:
+        record();edit.angle=(edit.angle+1)%4;std::swap(edit.width,edit.height);
+        if(edit.aspect==2||edit.aspect==3)edit.aspect=5-edit.aspect;
+        else if(edit.aspect>=4&&edit.aspect<7)edit.aspect=0;
+        cards={};zoom=0;break;
     case FlipX:record();edit.flipX=!edit.flipX;break;
     case FlipY:record();edit.flipY=!edit.flipY;break;
     case Resize:{
@@ -166,12 +178,11 @@ void Viewer::command(int id){
         if(swscanf_s(str.c_str(),L"%u x %u",&x,&y)!=2||!x||!y||x>16384||y>16384||uint64_t(x)*y>100000000){fail();break;}
         record();edit.width=x;edit.height=y;zoom=0;break;
     }
-    case Markup:case Presets:case Crop:popup(id);break;
-    case Reset:record();edit={};tool=0;zoom=0;break;
-    case Compare:compare=!compare;refresh=true;tool=0;break;
+    case Reset:record();edit={};cards={};zoom=0;break;
+    case Compare:if(changed()){compare=!compare;refresh=true;}break;
     case Undo:case Redo:{
         auto& from=id==Undo?undo:redo;auto& to=id==Undo?redo:undo;
-        if(!from.empty()){to.push_back(std::move(edit));edit=std::move(from.back());from.pop_back();refresh=true;compare=false;}
+        if(!from.empty()){to.push_back(std::move(edit));edit=std::move(from.back());from.pop_back();cards={};refresh=true;compare=false;}
         break;
     }
     }

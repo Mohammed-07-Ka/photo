@@ -133,6 +133,7 @@ shell32!shopenfolderandselectitems
 shlwapi!strcmplogicalw
 user32!appendmenuw
 user32!beginpaint
+user32!clienttoscreen
 user32!closeclipboard
 user32!createpopupmenu
 user32!createwindowexw
@@ -187,6 +188,7 @@ user32!setwindowpos
 user32!setwindowtextw
 user32!showwindow
 user32!systemparametersinfow
+user32!trackmouseevent
 user32!trackpopupmenu
 user32!translatemessage
 user32!updatewindow

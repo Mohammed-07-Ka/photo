@@ -13,6 +13,8 @@ using Rect=D2D1_RECT_F;
 struct Stroke {
     int tool=0;
     std::vector<Point> points;
+    unsigned color=0xec444b;
+    float thickness=5;
 };
 struct Edit {
     std::array<float,11> values{};
@@ -20,6 +22,7 @@ struct Edit {
     bool flipX=false,flipY=false;
     Rect crop{0,0,1,1};
     unsigned width=0,height=0;
+    int aspect=0,preset=0;
     std::vector<Stroke> marks;
     SIZE size(const Frame& frame)const;
 };
