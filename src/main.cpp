@@ -214,6 +214,7 @@ static int run(HINSTANCE inst,PWSTR cmd,int show){
         int code=viewerTest(v);DestroyWindow(hwnd);return code;
     }
     v.primary.start(hwnd);v.secondary.start(hwnd);v.palette();DragAcceptFiles(hwnd,TRUE);
+    registerDefaultApp(hwnd,L"",v.ar,true);
     ShowWindow(hwnd,show);UpdateWindow(hwnd);
     int count=0;auto args=CommandLineToArgvW(GetCommandLineW(),&count);
     if(args&&count>1)v.open(args[1]);if(args)LocalFree(args);

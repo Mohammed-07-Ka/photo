@@ -8,7 +8,7 @@ Str ext(const Str& s){
     auto n=name(s); auto i=n.rfind(L'.'); if(i==Str::npos)return {};
     n.erase(0,i+1); for(auto& c:n)c=(wchar_t)towlower(c);return n;
 }
-static const Str types=L"|jpg|jpeg|jfif|jpe|png|bmp|ico|wdp|jxr|hdp|tif|tiff|gif|webp|tga|qoi|svg|heic|heif|avif|3fr|ari|arw|bay|cap|cr2|cr3|crw|dcs|dcr|drf|eip|erf|fff|iiq|k25|kdc|mef|mos|mrw|nef|nrw|orf|ori|pef|ptx|pxn|raf|raw|rw2|rwl|sr2|srf|srw|x3f|dng|";
+static const Str types=L"|jpg|jpeg|jfif|jpe|png|bmp|dib|rle|ico|wdp|jxr|hdp|tif|tiff|gif|webp|tga|qoi|svg|heic|heif|avif|3fr|ari|arw|bay|cap|cr2|cr3|crw|dcs|dcr|drf|eip|erf|fff|iiq|k25|kdc|mef|mos|mrw|nef|nrw|orf|ori|pef|ptx|pxn|raf|raw|rw2|rwl|sr2|srf|srw|x3f|dng|";
 std::vector<Str> imageExtensions(){
     std::vector<Str> list;
     for(size_t start=1;start<types.size();){

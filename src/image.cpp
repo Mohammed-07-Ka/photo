@@ -78,7 +78,7 @@ static bool openWic(IWICImagingFactory* f,Mapping& m,const Str& t,Com<IWICBitmap
     if(jpeg(t))cls=&CLSID_WICJpegDecoder;
     if(t==L"png")cls=&CLSID_WICPngDecoder;
     if(t==L"gif")cls=&CLSID_WICGifDecoder;
-    if(t==L"bmp")cls=&CLSID_WICBmpDecoder;
+    if(t==L"bmp"||t==L"dib"||t==L"rle")cls=&CLSID_WICBmpDecoder;
     if(t==L"tiff"||t==L"tif")cls=&CLSID_WICTiffDecoder;
     if(t==L"ico")cls=&CLSID_WICIcoDecoder;
     if(t==L"wdp"||t==L"hdp"||t==L"jxr")cls=&CLSID_WICWmpDecoder;

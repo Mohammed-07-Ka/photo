@@ -195,16 +195,39 @@ static bool setRegValue(const Str& subkey,const wchar_t* name,const Str& value){
     RegCloseKey(key);
     return r==ERROR_SUCCESS;
 }
-bool registerDefaultApp(HWND owner,const Str& currentPath,bool ar){
+static bool setRegDword(const Str& subkey,const wchar_t* name,DWORD value){
+    HKEY key=nullptr;
+    if(RegCreateKeyExW(HKEY_CURRENT_USER,subkey.c_str(),0,nullptr,0,KEY_SET_VALUE,nullptr,&key,nullptr)!=ERROR_SUCCESS)
+        return false;
+    LONG r=RegSetValueExW(key,name,0,REG_DWORD,reinterpret_cast<const BYTE*>(&value),sizeof(value));
+    RegCloseKey(key);
+    return r==ERROR_SUCCESS;
+}
+static bool setRegNone(const Str& subkey,const wchar_t* name){
+    HKEY key=nullptr;
+    if(RegCreateKeyExW(HKEY_CURRENT_USER,subkey.c_str(),0,nullptr,0,KEY_SET_VALUE,nullptr,&key,nullptr)!=ERROR_SUCCESS)
+        return false;
+    LONG r=RegSetValueExW(key,name,0,REG_NONE,nullptr,0);
+    RegCloseKey(key);
+    return r==ERROR_SUCCESS;
+}
+static bool regStringEquals(const Str& subkey,const wchar_t* name,const Str& expected){
+    wchar_t buf[MAX_PATH+16]{};
+    DWORD bytes=sizeof(buf);
+    if(RegGetValueW(HKEY_CURRENT_USER,subkey.c_str(),name,RRF_RT_REG_SZ,nullptr,buf,&bytes)!=ERROR_SUCCESS)
+        return false;
+    return expected==buf;
+}
+bool registerDefaultApp(HWND owner,const Str& currentPath,bool ar,bool silent){
     wchar_t buf[MAX_PATH]{};
     DWORD len=GetModuleFileNameW(nullptr,buf,MAX_PATH);
     if(!len||len>=MAX_PATH){
-        MessageBoxW(owner,ar?L"تعذّر تحديد مسار البرنامج.":L"Could not locate LocalPhotos.exe.",L"Local Photos",MB_ICONWARNING);
+        if(!silent)MessageBoxW(owner,ar?L"تعذّر تحديد مسار البرنامج.":L"Could not locate LocalPhotos.exe.",L"Local Photos",MB_ICONWARNING);
         return false;
     }
     Str exe(buf,len);
-    if(!local(exe)){
-        MessageBoxW(owner,ar?L"يجب تشغيل البرنامج من قرص محلي لتسجيله كتطبيق افتراضي.":
+    if(!local(exe)||(silent&&GetDriveTypeW(exe.substr(0,3).c_str())!=DRIVE_FIXED)){
+        if(!silent)MessageBoxW(owner,ar?L"يجب تشغيل البرنامج من قرص محلي لتسجيله كتطبيق افتراضي.":
             L"Run Local Photos from a local drive to register it.",L"Local Photos",MB_ICONWARNING);
         return false;
     }
@@ -213,7 +236,15 @@ bool registerDefaultApp(HWND owner,const Str& currentPath,bool ar){
     const Str prog=L"Software\\Classes\\LocalPhotos.Image";
     const Str app=L"Software\\Classes\\Applications\\LocalPhotos.exe";
     const Str caps=L"Software\\LocalPhotos\\Capabilities";
+    if(silent&&
+       regStringEquals(prog+L"\\DefaultIcon",nullptr,icon)&&
+       regStringEquals(caps+L"\\FileAssociations",L".dib",L"LocalPhotos.Image")&&
+       regStringEquals(caps+L"\\FileAssociations",L".rle",L"LocalPhotos.Image")&&
+       regStringEquals(caps+L"\\MimeAssociations",L"image/jpeg",L"LocalPhotos.Image"))
+        return true;
     bool ok=setRegValue(prog,nullptr,L"Local Photos image")&&
+        setRegValue(prog,L"FriendlyTypeName",L"Local Photos image")&&
+        setRegDword(prog,L"ImageOptionFlags",1)&&
         setRegValue(prog+L"\\DefaultIcon",nullptr,icon)&&
         setRegValue(prog+L"\\shell\\open\\command",nullptr,cmd)&&
         setRegValue(app,L"FriendlyAppName",L"Local Photos")&&
@@ -223,19 +254,29 @@ bool registerDefaultApp(HWND owner,const Str& currentPath,bool ar){
         setRegValue(caps,L"ApplicationDescription",L"Offline image viewer")&&
         setRegValue(caps,L"ApplicationIcon",icon)&&
         setRegValue(L"Software\\RegisteredApplications",L"LocalPhotos",caps);
+    static const wchar_t* const mimes[]={
+        L"image/bmp",L"image/gif",L"image/jpeg",L"image/pjpeg",L"image/png",L"image/tiff",
+        L"image/webp",L"image/x-icon",L"image/svg+xml",L"image/heic",L"image/heif",
+        L"image/avif",L"image/vnd.ms-photo"
+    };
+    for(const wchar_t* mime:mimes){
+        if(!ok)break;
+        ok=setRegValue(caps+L"\\MimeAssociations",mime,L"LocalPhotos.Image");
+    }
     for(const auto& e:imageExtensions()){
         if(!ok)break;
         const Str dot=L"."+e;
         ok=setRegValue(caps+L"\\FileAssociations",dot.c_str(),L"LocalPhotos.Image")&&
            setRegValue(app+L"\\SupportedTypes",dot.c_str(),L"")&&
-           setRegValue(L"Software\\Classes\\"+dot+L"\\OpenWithProgids",L"LocalPhotos.Image",L"");
+           setRegNone(L"Software\\Classes\\"+dot+L"\\OpenWithProgids",L"LocalPhotos.Image");
     }
     if(!ok){
-        MessageBoxW(owner,ar?L"تعذّر تسجيل الصيغ في حساب المستخدم.":
+        if(!silent)MessageBoxW(owner,ar?L"تعذّر تسجيل الصيغ في حساب المستخدم.":
             L"Failed to register file associations in HKCU.",L"Local Photos",MB_ICONERROR);
         return false;
     }
     SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,nullptr,nullptr);
+    if(silent)return true;
     if(!currentPath.empty()&&local(currentPath)&&supported(currentPath)){
         OPENASINFO info{};
         info.pcszFile=currentPath.c_str();
@@ -243,8 +284,8 @@ bool registerDefaultApp(HWND owner,const Str& currentPath,bool ar){
         SHOpenWithDialog(owner,&info);
     }else{
         MessageBoxW(owner,
-            ar?L"تم تسجيل جميع الصيغ الـ 56 مع أيقونة Local Photos في Windows.\nاختر Local Photos الآن من:\nالإعدادات ← التطبيقات ← التطبيقات الافتراضية ← عارض الصور."
-              :L"Registered all 56 image formats with Local Photos icon.\nChoose Local Photos now in:\nSettings > Apps > Default apps > Photo viewer.",
+            ar?L"تم تسجيل جميع الصيغ الـ 58 مع أيقونة Local Photos في Windows.\nاختر Local Photos الآن من:\nالإعدادات ← التطبيقات ← التطبيقات الافتراضية ← عارض الصور."
+              :L"Registered all 58 image formats with Local Photos icon.\nChoose Local Photos now in:\nSettings > Apps > Default apps > Photo viewer.",
             L"Local Photos",MB_OK|MB_ICONINFORMATION|(ar?MB_RTLREADING|MB_RIGHT:0));
     }
     return true;

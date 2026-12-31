@@ -10,5 +10,5 @@ bool recycle(HWND owner,const Str& file);
 bool clipboard(HWND owner,const Str& path,const Picture& image);
 bool printLocal(HWND owner,const Frame& image);
 bool explore(const Str& path);
-bool registerDefaultApp(HWND owner,const Str& currentPath,bool ar);
+bool registerDefaultApp(HWND owner,const Str& currentPath,bool ar,bool silent=false);
 }
