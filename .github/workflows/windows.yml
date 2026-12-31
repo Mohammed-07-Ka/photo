@@ -96,6 +96,7 @@ jobs:
           - Offline SVG (LunaSVG), HEIC/HEIF (libheif + libde265), AVIF (libheif + libaom), WebP decode/encode, TGA, QOI, animated GIF, multipage TIFF, and Windows RAW WIC codecs (36 extensions).
           - Eight GPU filter previews including Sepia, Vintage and Matte. Arabic and English layouts.
           - Explorer file and folder pickers, one-click theme switch and Follow system under More.
+          - Screen-sized photo previews for lower memory use. Zoom, editing and export request the original pixels.
           - Cached thumbnail preview and cancellable lookahead for the two adjacent images.
           - Save copy or replace in PNG, JPEG, WebP, BMP, TIFF, JXR/WDP, TGA, QOI or ICO. JPEG metadata retention is opt-in.
           - Format changes verify the output before recycling the original. Only the active page or frame is exported.

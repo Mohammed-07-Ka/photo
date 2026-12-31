@@ -162,7 +162,7 @@ void Viewer::footer(Rect area){
         label(box(x,66),num(index+1)+L" / "+num(int(files.size())),sub,12);x+=76;
     }
     if(photo&&k-x>135&&!cropping()){
-        auto sz=edit.size(*photo);
+        auto sz=photo->reduced?SIZE{LONG(photo->sourceW),LONG(photo->sourceH)}:edit.size(*photo);
         label(box(x,130),num(sz.cx)+L" × "+num(sz.cy)+L" px",sub,12,true);
     }
 }
@@ -213,6 +213,7 @@ void Viewer::drawImage(Rect area){
         return;
     }
     auto sz=gpu.preview->GetPixelSize();
+    if(photo->reduced)sz={photo->sourceW,photo->sourceH};
     float pad=cropping()?44*dpi:0.f;
     scale=zoom?zoom:std::min({1.f,(width(area)-pad)/sz.width,(height(area)-pad)/sz.height});
     float W=scale*sz.width,H=scale*sz.height;

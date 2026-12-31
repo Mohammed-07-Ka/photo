@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(LocalPhotos VERSION 1.2.0 LANGUAGES C CXX RC)
+project(LocalPhotos VERSION 1.2.1 LANGUAGES C CXX RC)
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR CMAKE_SYSTEM_PROCESSOR MATCHES "[Aa][Rr][Mm]")
   message(FATAL_ERROR "Windows x64 only")
 endif()

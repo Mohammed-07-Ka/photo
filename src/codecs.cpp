@@ -78,12 +78,28 @@ static bool tga(const Byte* d,size_t n,Frame& out){
     }
     return true;
 }
-bool rawDecode(const Byte* data,size_t n,const Str& t,Frame& out){
+bool rawDecode(const Byte* data,size_t n,const Str& t,Frame& out,unsigned edge,DecodeControl control){
     if(t==L"qoi")return qoi(data,n,out);
     if(t==L"tga")return tga(data,n,out);
     int w=0,h=0;
-    return t==L"webp"&&WebPGetInfo(data,n,&w,&h)&&out.allocate(w,h)&&
-        WebPDecodeBGRAInto(data,n,(Byte*)out.px.data(),out.px.size()*4,w*4);
+    if(t!=L"webp"||!WebPGetInfo(data,n,&w,&h)||w<=0||h<=0||uint64_t(w)*h>100000000)return false;
+    out.sourceW=w;out.sourceH=h;
+    double fit=edge?double(edge)/std::max(w,h):1;
+    if(control.screenW&&control.screenH)
+        fit=std::min(double(control.screenW)/w,double(control.screenH)/h);
+    if(fit>=1)
+        return out.allocate(w,h)&&WebPDecodeBGRAInto(data,n,(Byte*)out.px.data(),out.px.size()*4,w*4);
+    if(!out.allocate(std::max(1u,unsigned(w*fit)),std::max(1u,unsigned(h*fit))))return false;
+    WebPDecoderConfig config{};
+    if(!WebPInitDecoderConfig(&config))return false;
+    config.options.use_scaling=1;
+    config.options.scaled_width=out.w;config.options.scaled_height=out.h;
+    config.output.colorspace=MODE_BGRA;
+    config.output.is_external_memory=1;
+    config.output.u.RGBA={reinterpret_cast<Byte*>(out.px.data()),int(out.w*4),out.px.size()*4};
+    auto result=WebPDecode(data,n,&config);
+    WebPFreeDecBuffer(&config.output);
+    return result==VP8_STATUS_OK;
 }
 static bool hasTokenCI(const Byte* d,size_t n,const char* tok){
     size_t len=strlen(tok);

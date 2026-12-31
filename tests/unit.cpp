@@ -51,11 +51,22 @@ int wmain(int argc,wchar_t** argv){
     CHECK(save(large,path,fixture,false,false));
     auto source=decode(fixture);CHECK(source&&source->px==large.px);
     auto stamp=source->modified;
+    auto preview=decode(fixture,0,0,false,{},{nullptr,0,false,128,128});
+    CHECK(preview&&preview->reduced&&preview->w==128&&preview->h==64);
+    CHECK(preview->sourceW==512&&preview->sourceH==256);
+    CHECK(!decode(fixture,0,0,false,{},{nullptr,0,false,1920,1080})->reduced);
     for(auto type:{L"tga",L"qoi",L"webp",L"ico",L"jpg",L"tiff"}){
         auto copy=outputPath(fixture,type,false);
         CHECK(saveEdited(nullptr,large,fixture,copy,false,false,stamp)==SaveResult::saved);
         auto out=decode(copy);CHECK(out&&unchanged(fixture,stamp));
         CHECK(outputPath(fixture,type,false)!=copy);
+        if(ext(copy)!=L"ico"){
+            auto preview=decode(copy,0,0,false,{},{nullptr,0,false,160,60});
+            CHECK(preview&&preview->reduced&&preview->w==120&&preview->h==60);
+            CHECK(preview->sourceW==512&&preview->sourceH==256&&preview->modified==out->modified);
+            unsigned count=0;for(auto n:preview->hist)count+=n;
+            CHECK(count==120*60);
+        }
         if(ext(copy)==L"ico")CHECK(out->w==256&&out->h==128);
         else if(ext(copy)==L"webp")CHECK((out->px[0]>>24)==16&&(out->px[1]>>24)==128);
         else if(ext(copy)==L"jpg")CHECK((out->px[1]>>24)==255&&((out->px[1]>>16)&255)>185);

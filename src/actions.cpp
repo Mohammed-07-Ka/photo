@@ -126,6 +126,9 @@ void Viewer::command(int id){
     default:break;
     }
     if(!photo||busy)return;
+    if(photo->reduced&&(id==ToggleEdit||id==Rotate||id==Save||id==Overwrite||id==Copy||id==Print||id==Resize)){
+        withOriginal([this,id]{command(id);});return;
+    }
     if(id>=TabCrop&&id<=TabMarkup){
         if(tab!=id||compare){
             tab=id;tool=tab==TabMarkup?1:0;compare=false;zoom=panX=panY=0;
@@ -146,7 +149,8 @@ void Viewer::command(int id){
     case ToggleEdit:case Info:case CloseIcon:
         panel=id==CloseIcon?0:panel==(id==Info?1:2)?0:(id==Info?1:2);
         tool=0;compare=false;refresh=true;cards={};
-        if(panel==2){tab=TabCrop;zoom=panX=panY=0;slides=false;playing=false;schedule();}break;
+        if(panel==2){tab=TabCrop;zoom=panX=panY=0;slides=false;playing=false;schedule();}
+        restoreFit();break;
     case Gps:gps=!gps;break;
     case Actual:zoomTo(1,mid);break;
     case Fit:zoomTo(0,mid);break;
@@ -173,7 +177,7 @@ void Viewer::command(int id){
     case DeleteItem:{
         if(!abandon()||ask(tr(L"Move this file to the Recycle Bin?",L"نقل الملف إلى سلة المحذوفات؟")+L"\n"+name(path),MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES)break;
         if(!recycle(win,path)){fail();break;}
-        thumbs.erase(path);neighbors.clear();path.clear();photo.reset();gpu.clear();undo.clear();redo.clear();primary.cancel();scan();break;
+        thumbs.erase(path);fitPhoto.reset();neighbors.clear();path.clear();photo.reset();gpu.clear();undo.clear();redo.clear();primary.cancel();scan();break;
     }
     case Rename:{
         if(!abandon())break;

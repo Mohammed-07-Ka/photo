@@ -101,6 +101,10 @@ static bool pixels(IWICImagingFactory* f,Com<IWICBitmapSource> b,Frame& out,UINT
     UINT w=0,h=0;
     if(FAILED(b->GetSize(&w,&h))||!w||!h||uint64_t(w)*h>100000000)return false;
     out.sourceW=w;out.sourceH=h;
+    if(control.screenW&&control.screenH){
+        double fit=std::min(double(control.screenW)/w,double(control.screenH)/h);
+        if(fit<1)edge=std::max(1u,UINT(std::ceil(std::max(w,h)*fit)));
+    }
     if(edge&&std::max(w,h)>edge){
         double k=double(edge)/std::max(w,h);
         w=std::max(1u,UINT(w*k));h=std::max(1u,UINT(h*k));
@@ -119,7 +123,7 @@ static bool pixels(IWICImagingFactory* f,Com<IWICBitmapSource> b,Frame& out,UINT
     }
     // Write directly into the final frame. Check the navigation token between WIC strips.
     for(UINT y=0;y<h;){
-        UINT rows=control.epoch?std::min(256u,h-y):h;
+        UINT rows=control.epoch&&!edge?std::min(256u,h-y):h;
         WICRect rect{0,INT(y),INT(w),INT(rows)};
         if(control.cancelled()||FAILED(b->CopyPixels(&rect,w*4,w*rows*4,(BYTE*)(out.px.data()+w*y))))return false;
         y+=rows;
@@ -172,16 +176,18 @@ Picture decode(const Str& path,unsigned index,unsigned edge,bool dimensionsOnly,
         out->pixelLimit=neighborPixels;
     }
     if(!factory(f))return {};
+    const bool display=control.screenW&&control.screenH;
+    if(display&&t!=L"gif"&&t!=L"svg")edge=std::max(control.screenW,control.screenH);
     if(t==L"svg"){
         if(!svgDecode(m.data,m.size,edge,dimensionsOnly,*out))return {};
     }else if(t==L"webp"||t==L"qoi"||t==L"tga"){
-        if(!rawDecode(m.data,m.size,t,*out))return {};
-        out->sourceW=out->w;out->sourceH=out->h;
+        if(!rawDecode(m.data,m.size,t,*out,edge,control))return {};
+        if(!out->sourceW){out->sourceW=out->w;out->sourceH=out->h;}
         if(edge&&std::max(out->w,out->h)>edge){
             Com<IWICBitmap> src;
             if(FAILED(f->CreateBitmapFromMemory(out->w,out->h,GUID_WICPixelFormat32bppBGRA,out->w*4,out->w*out->h*4,(BYTE*)out->px.data(),&src)))return {};
             auto thumbnail=std::make_shared<Frame>();
-            if(!pixels(f.Get(),src,*thumbnail,edge))return {};
+            if(!pixels(f.Get(),src,*thumbnail,edge,control))return {};
             out=thumbnail;
         }
     }else if((t==L"heic"||t==L"heif"||t==L"avif")&&heifDecode(m.data,m.size,index,dimensionsOnly,*out)){
@@ -190,7 +196,7 @@ Picture decode(const Str& path,unsigned index,unsigned edge,bool dimensionsOnly,
             Com<IWICBitmap> src;
             if(FAILED(f->CreateBitmapFromMemory(out->w,out->h,GUID_WICPixelFormat32bppBGRA,out->w*4,out->w*out->h*4,(BYTE*)out->px.data(),&src)))return {};
             auto thumbnail=std::make_shared<Frame>();
-            if(!pixels(f.Get(),src,*thumbnail,edge))return {};
+            if(!pixels(f.Get(),src,*thumbnail,edge,control))return {};
             thumbnail->count=out->count;
             out=thumbnail;
         }
@@ -214,7 +220,7 @@ Picture decode(const Str& path,unsigned index,unsigned edge,bool dimensionsOnly,
             Str root=(t==L"tif"||t==L"tiff")?L"/ifd":L"/app1/ifd";
             UINT orient=Value(q.Get(),root+tag(274)).number(1);
             if(orient<1||orient>8)orient=1;
-            if(!edge&&!dimensionsOnly)metadata(*out,q.Get(),root);
+            if((display||!edge)&&!dimensionsOnly)metadata(*out,q.Get(),root);
             Com<IWICBitmapSource> src=b;
             if(orient!=1){
                 const unsigned transforms[]={0,0,8,2,16,9,1,17,3};
@@ -231,7 +237,8 @@ Picture decode(const Str& path,unsigned index,unsigned edge,bool dimensionsOnly,
     }
     if(control.cancelled())return {};
     out->modified=modifiedTime(m.h.h);
-    if(!edge&&!dimensionsOnly)out->histogram();
+    out->reduced=display&&t!=L"svg"&&(out->w!=out->sourceW||out->h!=out->sourceH);
+    if((!edge||display)&&!dimensionsOnly)out->histogram();
     return out;
 }catch(...){return {};}
 static bool copyExif(IWICBitmapFrameEncode* enc,IWICImagingFactory* f,const Str& src){

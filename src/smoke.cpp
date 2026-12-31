@@ -29,6 +29,33 @@ int viewerTest(Viewer& v){
     v.command(Theme);if(v.dark==systemDark)return 70;
     v.command(Theme);if(v.dark!=systemDark||!v.theme)return 71;
     v.command(FollowSystem);if(v.theme||v.dark!=systemDark)return 72;
+    // Exercise the same asynchronous callbacks as navigation, with a synthetic file.
+    wchar_t exe[MAX_PATH]{};
+    if(!GetModuleFileNameW(nullptr,exe,MAX_PATH))return 76;
+    Str fixture=Str(exe)+std::to_wstring(GetCurrentProcessId())+L".png";
+    Frame fullImage;
+    if(!fullImage.allocate(640,360))return 77;
+    std::fill(fullImage.px.begin(),fullImage.px.end(),0xff3294c2);
+    if(!save(fullImage,exe,fixture,false,false))return 78;
+    struct Cleanup{Str path;~Cleanup(){DeleteFileW(path.c_str());}} cleanup{fixture};
+    v.path=fixture;
+    v.photo=decode(fixture,0,0,false,{},{nullptr,0,false,320,180});
+    if(!v.photo||!v.photo->reduced||!v.gpu.resize(640,480))return 79;
+    v.refresh=true;v.paint();
+    auto finish=[&]{
+        if(!v.busy||v.primary.tasks.size()!=1)return false;
+        auto work=std::move(v.primary.tasks.front());v.primary.tasks.pop_front();
+        auto done=work();done();v.paint();
+        return !v.busy&&v.photo&&!v.photo->reduced&&v.photo->px==fullImage.px;
+    };
+    v.command(Actual);
+    if(!finish()||width(v.image)!=640||height(v.image)!=360)return 80;
+    v.command(Fit);v.paint();
+    if(!v.photo->reduced||v.fitPhoto)return 81;
+    v.command(ToggleEdit);
+    if(!finish()||v.panel!=2)return 82;
+    v.command(CancelEdit);v.paint();
+    if(!v.photo->reduced||v.panel||v.fitPhoto)return 83;
     v.photo=std::make_shared<Frame>();
     v.photo->allocate(960,540);
     std::fill(v.photo->px.begin(),v.photo->px.end(),0xff0060aa);

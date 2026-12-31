@@ -58,7 +58,7 @@ void Viewer::drawSide(Rect area){
             details+=L"     "+num(int((files[index].size+512)/1024))+L" KB";
         label(box(pad,81,B,22),details,sub,12,true);
         float plot=std::clamp(H-380,38.f,104.f);
-        title(110,tr(L"Histogram",L"المدرج التكراري"));
+        title(110,photo->reduced?tr(L"Preview histogram",L"مدرج المعاينة"):tr(L"Histogram",L"المدرج التكراري"));
         auto chart=box(pad,141,B,plot);fill(chart,bg,6);
         for(int i=1;i<4;i++){
             float x=chart.left+width(chart)*i/4;

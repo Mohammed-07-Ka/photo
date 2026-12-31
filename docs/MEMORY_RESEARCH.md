@@ -1,0 +1,15 @@
+# Memory use in a Windows photo viewer
+
+**Start with the number of pixels the viewer retains.** A tightly packed 32-bit image at 6000 × 4000 occupies 91.55 MiB. Fitted into a 1920 × 1080 window, the same 3:2 image needs 1620 × 1080 pixels, or 6.67 MiB. Both figures count one pixel buffer. Multiply the row stride by the height for the actual allocation. Swapping C++ for Rust leaves that arithmetic unchanged. Microsoft provides Rust bindings for the same Windows APIs. [WIC pixel buffers](https://learn.microsoft.com/en-us/windows/win32/api/wincodec/nf-wincodec-iwicbitmapsource-copypixels) · [Rust for Windows](https://github.com/microsoft/windows-rs)
+
+## Decode for the window
+
+1. Read the frame dimensions. In fit mode, compute the aspect-preserving display dimensions in physical pixels. Pass the frame to `IWICBitmapScaler`, add any required pixel-format conversion, then call `CopyPixels` on the final source directly into the display buffer. This avoids creating an application-owned full-size bitmap first. [Microsoft scaling example](https://learn.microsoft.com/en-us/windows/win32/wic/-wic-bitmapsources-howto-scale) · [WIC transform pipelines](https://learn.microsoft.com/en-us/windows/win32/wic/-wic-imp-iwicbitmapsource)
+2. Decoder behavior affects peak memory. The built-in JPEG decoder supports reduced-size decoding through `IWICBitmapSourceTransform`. WIC negotiates a supported size and applies remaining transforms. Other codecs can require additional temporary memory, even with a small destination. [Native JPEG decoder](https://learn.microsoft.com/en-us/windows/win32/desktop/wic/jpeg-format-overview) · [Decoder transform negotiation](https://learn.microsoft.com/en-us/windows/win32/wic/-wic-imp-iwicbitmapsourcetransform)
+3. Retain one fitted image for repaint. For true 1:1 inspection, request source detail for the visible rectangle. For a thumbnail strip, budget the sum of pixel-buffer bytes and evict off-screen entries when necessary. These choices let the viewer trade repeat decode work for a known amount of retained pixel data. [WIC regions and repeat copies](https://learn.microsoft.com/en-us/windows/win32/api/wincodec/nf-wincodec-iwicbitmapsource-copypixels)
+
+## Rust examples and measurement
+
+Oculante caches decoded images to speed up revisits. Simp targets GPU-accelerated display and smooth resizing. Both are open-source Rust viewers with Windows support. Their different cache and rendering choices make a language-only memory comparison inconclusive. [Oculante](https://github.com/woelper/oculante) · [Simp](https://github.com/Kl4rry/simp)
+
+For each build, start a fresh process at the same window size. Record idle memory, load the same large JPEG and PNG, browse the same folder, then revisit the first file. Record current private committed bytes (`PrivateUsage`), current working set (`WorkingSetSize`), and lifetime peaks (`PeakPagefileUsage` and `PeakWorkingSetSize`). This distinguishes the temporary cost of decoding from the memory retained after navigation. [Windows process memory counters](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters_ex)

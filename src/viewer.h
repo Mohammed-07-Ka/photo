@@ -33,7 +33,10 @@ struct Viewer {
     std::set<Str> pending;
     std::vector<Hit> hits;
     Str path,folder,error;
-    Picture photo;
+    Picture photo,fitPhoto;
+    SIZE monitorPixels()const;
+    void withOriginal(Done next);
+    void restoreFit();
     std::map<Str,Picture> neighbors;
     bool prefetched=false;
     void prefetch();
