@@ -1,4 +1,7 @@
+advapi32!regclosekey
+advapi32!regcreatekeyexw
 advapi32!reggetvaluew
+advapi32!regsetvalueexw
 d2d1!d2d1createfactory
 d3d11!d3d11createdevice
 dwmapi!dwmsetwindowattribute
@@ -157,8 +160,10 @@ shell32!dragfinish
 shell32!dragqueryfilew
 shell32!ilcreatefrompathw
 shell32!ilfree
+shell32!shchangenotify
 shell32!shcreateitemfromparsingname
 shell32!shopenfolderandselectitems
+shell32!shopenwithdialog
 shlwapi!strcmplogicalw
 user32!appendmenuw
 user32!beginpaint

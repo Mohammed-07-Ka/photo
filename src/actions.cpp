@@ -71,7 +71,8 @@ void Viewer::popup(int id){
         add(Save,tr(L"Save copy    Ctrl+Shift+S",L"حفظ نسخة    Ctrl+Shift+S"));
         add(Fullscreen,tr(L"Full screen    F11",L"ملء الشاشة    F11"));
         add(FollowSystem,tr(L"Follow system",L"اتّباع النظام"),theme==0);
-        add(Language,ar?L"English":L"العربية");
+        add(Language,ar?L"English":L"العربية");sep();
+        add(SetDefault,tr(L"Set as default app…",L"تعيين كتطبيق افتراضي…"));
     }else{
         add(Save,tr(L"Save copy    Ctrl+S",L"حفظ نسخة    Ctrl+S"));
         add(Overwrite,tr(L"Replace…",L"استبدال الأصل…"));sep();
@@ -116,6 +117,7 @@ void Viewer::command(int id){
     case Theme:theme=dark?2:1;palette();return;
     case FollowSystem:theme=0;palette();return;
     case Language:ar=!ar;palette();return;
+    case SetDefault:registerDefaultApp(win,path,ar);return;
     case Fullscreen:toggleFull();return;
     case Strip:strip=!strip;redraw();return;
     case Slides:

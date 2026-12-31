@@ -9,13 +9,20 @@ Str ext(const Str& s){
     n.erase(0,i+1); for(auto& c:n)c=(wchar_t)towlower(c);return n;
 }
 static const Str types=L"|jpg|jpeg|jfif|jpe|png|bmp|ico|wdp|jxr|hdp|tif|tiff|gif|webp|tga|qoi|svg|heic|heif|avif|3fr|ari|arw|bay|cap|cr2|cr3|crw|dcs|dcr|drf|eip|erf|fff|iiq|k25|kdc|mef|mos|mrw|nef|nrw|orf|ori|pef|ptx|pxn|raf|raw|rw2|rwl|sr2|srf|srw|x3f|dng|";
-Str imagePattern(){
-    Str pattern;
+std::vector<Str> imageExtensions(){
+    std::vector<Str> list;
     for(size_t start=1;start<types.size();){
         auto end=types.find(L'|',start);
-        if(start>1)pattern+=L';';
-        pattern+=L"*."+types.substr(start,end-start);
+        list.push_back(types.substr(start,end-start));
         start=end+1;
+    }
+    return list;
+}
+Str imagePattern(){
+    Str pattern;
+    for(const auto& e:imageExtensions()){
+        if(!pattern.empty())pattern+=L';';
+        pattern+=L"*."+e;
     }
     return pattern;
 }

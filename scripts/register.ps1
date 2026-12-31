@@ -2,25 +2,45 @@ param([switch]$Remove)
 $ErrorActionPreference='Stop'
 $base='HKCU:\Software\LocalPhotos\Capabilities'
 $prog='HKCU:\Software\Classes\LocalPhotos.Image'
+$app='HKCU:\Software\Classes\Applications\LocalPhotos.exe'
 $apps='HKCU:\Software\RegisteredApplications'
+$exts='jpg jpeg jfif jpe png bmp ico wdp jxr hdp tif tiff gif webp tga qoi svg heic heif avif 3fr ari arw bay cap cr2 cr3 crw dcs dcr drf eip erf fff iiq k25 kdc mef mos mrw nef nrw orf ori pef ptx pxn raf raw rw2 rwl sr2 srf srw x3f dng'.Split(' ')
 if($Remove) {
     Remove-ItemProperty -LiteralPath $apps -Name LocalPhotos -ErrorAction SilentlyContinue
-    foreach($key in $base,$prog) {
+    foreach($ext in $exts){
+        Remove-ItemProperty -LiteralPath "HKCU:\Software\Classes\.$ext\OpenWithProgids" -Name LocalPhotos.Image -ErrorAction SilentlyContinue
+    }
+    foreach($key in $base,$prog,$app) {
         if(Test-Path -LiteralPath $key){Remove-Item -LiteralPath $key -Recurse}
     }
     return
 }
 $exe=Join-Path $PSScriptRoot 'LocalPhotos.exe'
 if($exe -notmatch '^[A-Za-z]:\\' -or !(Test-Path -LiteralPath $exe -PathType Leaf)){throw 'Run from the local release folder.'}
+$icon='"'+$exe+'",0'
+$cmd='"'+$exe+'" "%1"'
 New-Item "$prog\shell\open\command" -Force | Out-Null
-Set-Item -LiteralPath "$prog\shell\open\command" -Value ('"'+$exe+'" "%1"')
+New-Item "$prog\DefaultIcon" -Force | Out-Null
 Set-Item -LiteralPath $prog -Value 'Local Photos image'
+Set-Item -LiteralPath "$prog\DefaultIcon" -Value $icon
+Set-Item -LiteralPath "$prog\shell\open\command" -Value $cmd
+New-Item "$app\shell\open\command" -Force | Out-Null
+New-Item "$app\DefaultIcon" -Force | Out-Null
+New-Item "$app\SupportedTypes" -Force | Out-Null
+Set-ItemProperty -LiteralPath $app -Name FriendlyAppName -Value 'Local Photos'
+Set-Item -LiteralPath "$app\DefaultIcon" -Value $icon
+Set-Item -LiteralPath "$app\shell\open\command" -Value $cmd
 New-Item "$base\FileAssociations" -Force | Out-Null
 Set-ItemProperty $base ApplicationName 'Local Photos'
 Set-ItemProperty $base ApplicationDescription 'Offline image viewer'
-foreach($ext in 'jpg jpeg jfif jpe png bmp ico wdp jxr hdp tif tiff gif webp tga qoi svg heic heif avif 3fr ari arw bay cap cr2 cr3 crw dcs dcr drf eip erf fff iiq k25 kdc mef mos mrw nef nrw orf ori pef ptx pxn raf raw rw2 rwl sr2 srf srw x3f dng'.Split(' ')){
+Set-ItemProperty $base ApplicationIcon $icon
+foreach($ext in $exts){
     Set-ItemProperty "$base\FileAssociations" ".$ext" 'LocalPhotos.Image'
+    Set-ItemProperty "$app\SupportedTypes" ".$ext" ''
+    $ow="HKCU:\Software\Classes\.$ext\OpenWithProgids"
+    if(!(Test-Path -LiteralPath $ow)){New-Item -Path $ow -Force | Out-Null}
+    Set-ItemProperty -LiteralPath $ow -Name LocalPhotos.Image -Value ''
 }
 if(!(Test-Path $apps)){New-Item $apps | Out-Null}
 Set-ItemProperty $apps LocalPhotos 'Software\LocalPhotos\Capabilities'
-Write-Output 'Registered. Choose Local Photos in Settings > Apps > Default apps.'
+Write-Output 'Registered all 56 image formats with icon. Choose Local Photos in Settings > Apps > Default apps.'

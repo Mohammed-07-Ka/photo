@@ -2,8 +2,8 @@
 #include <windows.h>
 101 ICON "../assets/LocalPhotos.ico"
 1 VERSIONINFO
- FILEVERSION 1,2,1,0
- PRODUCTVERSION 1,2,1,0
+ FILEVERSION 1,2,2,0
+ PRODUCTVERSION 1,2,2,0
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
 BEGIN
@@ -12,9 +12,9 @@ BEGIN
   BLOCK "040904B0"
   BEGIN
    VALUE "FileDescription", "Local Photos\0"
-   VALUE "FileVersion", "1.2.1\0"
+   VALUE "FileVersion", "1.2.2\0"
    VALUE "ProductName", "Local Photos\0"
-   VALUE "ProductVersion", "1.2.1\0"
+   VALUE "ProductVersion", "1.2.2\0"
    VALUE "OriginalFilename", "LocalPhotos.exe\0"
   END
  END

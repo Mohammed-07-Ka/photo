@@ -25,5 +25,6 @@ Str join(const Str&,const Str&);
 Str name(const Str&);
 Str ext(const Str&);
 Str imagePattern();
+std::vector<Str> imageExtensions();
 bool supported(const Str&);
 }
