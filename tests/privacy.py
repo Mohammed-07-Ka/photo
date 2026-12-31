@@ -17,12 +17,27 @@ shlwapi propsys windowscodecs dxgi d2d1 d3d11 dwrite dwmapi comctl32
 msvcrt ucrtbase ntdll bcrypt crypt32 version imm32 winspool usp10""".split())
 denied = re.compile(r"winhttp|wininet|ws2_32|winsock|wsock|dnsapi|urlmon|webio|webview|cloudfiles|cldapi|cfhydrate|onedrive|icloud|telemetry|tracking|tracelogging|eventregister|eventwrite|eventsetinformation|eventunregister|etwevent|traceevent|firmwaretable|smbios|directml|onnx|ortgetapi|oneocr|windows\.ai|winml|msquic|socket|inetaddr|internetopen|downloadtofile|wlanapi|wtsapi|createremotethread|shellexecute|createprocess|winexec",re.I)
 
+# Only the in-app release check and an explicit self-relaunch may use these APIs.
+http_api = set("""WinHttpOpen WinHttpConnect WinHttpOpenRequest WinHttpSetTimeouts
+WinHttpSetOption WinHttpSetStatusCallback WinHttpSendRequest WinHttpReceiveResponse
+WinHttpQueryHeaders WinHttpReadData WinHttpCloseHandle""".split())
+http_flags = """FLAG_ASYNC FLAG_SECURE ACCESS_TYPE_NO_PROXY DISABLE_AUTHENTICATION
+DISABLE_COOKIES DISABLE_REDIRECTS OPTION_CONTEXT_VALUE OPTION_DISABLE_FEATURE
+QUERY_LOCATION QUERY_STATUS_CODE QUERY_FLAG_NUMBER INVALID_STATUS_CALLBACK
+CALLBACK_FLAG_HANDLES CALLBACK_STATUS_SENDREQUEST_COMPLETE CALLBACK_STATUS_HEADERS_AVAILABLE
+CALLBACK_STATUS_READ_COMPLETE CALLBACK_STATUS_REQUEST_ERROR CALLBACK_STATUS_HANDLE_CLOSING
+CALLBACK_STATUS_HANDLE_CREATED""".split()
+release_urls = ("https://api.github.com/repos/Mohammed-07-Ka/Local_Photo/releases/latest",
+                "https://github.com/Mohammed-07-Ka/Local_Photo/releases/download/")
+
 def require(ok,reason):
     if not ok: raise ValueError(reason)
 
 def check(dll, symbol):
     require(symbol and dll.lower().endswith((".dll",".drv")), f"unknown/ordinal {dll}:{symbol}")
     lib=dll.lower().rsplit(".",1)[0]
+    if (dll.lower()=="winhttp.dll" and symbol in http_api) or (dll.lower()=="kernel32.dll" and symbol=="CreateProcessW"):
+        return lib+"!"+symbol
     require(lib in system or re.fullmatch(r"api-ms-win-crt-[a-z]+-l1-1-0",lib),dll)
     require(not denied.search(dll+"!"+symbol),dll+"!"+symbol)
     return lib+"!"+symbol
@@ -67,9 +82,16 @@ def scan(files):
         else:
             require(not data.startswith((b"MZ",b"PK")),name)
         if name.endswith((".exe",".ps1")):
-            for token in ("onnxruntime","webview2loader","cfhydrateplaceholder","directml.dll","https://","winhttp.dll","ws2_32.dll","windows.ai.","telemetry.dll"):
-                for enc in ("ascii","utf-16le"):
-                    payload=data.lower().replace(b"https://github.com/llvm/llvm-project.git ",b"")
+            for enc in ("ascii","utf-16le"):
+                payload=data.lower()
+                if name=="localphotos.exe":
+                    # Permit only terminated constants and the reviewed import descriptor.
+                    for url in release_urls:
+                        payload=payload.replace((url.lower()+"\0").encode(enc),b"")
+                    payload=payload.replace(b"https://github.com/llvm/llvm-project.git ",b"")
+                    if any(item.startswith("winhttp!") for _,item in rows):
+                        payload=payload.replace(b"winhttp.dll\0",b"")
+                for token in ("onnxruntime","webview2loader","cfhydrateplaceholder","directml.dll","https://","winhttp.dll","ws2_32.dll","windows.ai.","telemetry.dll"):
                     require(token.encode(enc) not in payload,name+" "+token)
     return {k:hashlib.sha256(v).hexdigest() for k,v in files.items()}
 
@@ -84,23 +106,56 @@ def audit_sources():
     # A CRT may require dynamic loading. Explicit calls in our application are not allowed.
     project=Path(__file__).resolve().parent.parent
     for p in [*(project/"src").glob("*"),project/"scripts"/"register.ps1",project/"CMakeLists.txt"]:
-        if p.name=="app.manifest": continue
         text=p.read_text(encoding="utf-8")
-        if p.name=="local.cpp":
-            # Only the explicit rejected directory components may mention cloud products.
-            text=text.replace('L"OneDrive"','').replace('L"OneDrive - "','')
-        marker=re.search(r"\b(?:GetProcAddress|LoadLibrary\w*|WinHttp\w*|InternetOpen\w*|ShellExecute\w*|CreateProcess\w*|GetSystemFirmwareTable|CfHydratePlaceholder|EventWrite\w*|TraceLogging\w*|URLDownload\w*|GetAddrInfo\w*|DirectML|ONNX\w*|OneDrive|WebView2\w*|OpenProcess|Invoke-WebRequest|Start-Process)\b",text,re.I)
-        require(not marker,f"{p.name} forbidden source reference: {marker and marker.group()}")
+        audit_source(p.name,text)
+
+def audit_source(name,text):
+    if name=="CMakeLists.txt":
+        # Existing SHA-256-pinned build inputs are not runtime URLs.
+        text=re.sub(r"(?m)^  URL https://\S+\n  URL_HASH SHA256=[0-9a-f]{64}$","",text)
+        text=text.replace("propsys bcrypt winhttp)","propsys bcrypt)",1)
+    if name=="local.cpp":
+        # Only the explicit rejected directory components may mention cloud products.
+        for literal in ('L"OneDrive"','L"OneDrive - "','L"iCloudDrive"','L"iCloud Photos"'):
+            text=text.replace(literal,"",1)
+    if name=="updater.cpp":
+        for url in release_urls:
+            text=text.replace('L"'+url+'"',"",1)
+        text=text.replace("CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&startup,&process)","",1)
+        secure='WinHttpOpenRequest(connection.h,L"GET",path,nullptr,nullptr,nullptr,WINHTTP_FLAG_SECURE)'
+        require(secure in text and text.count("WinHttpOpenRequest")==1 and
+                "WINHTTP_DISABLE_REDIRECTS|WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_AUTHENTICATION" in text and
+                "WinHttpSetOption(h,WINHTTP_OPTION_DISABLE_FEATURE,&disabled,sizeof disabled)" in text,
+                "single secure GET with manual redirects required")
+        text=text.replace("#include <winhttp.h>","",1)
+        text=re.sub(r"\b(?:"+"|".join(http_api)+r")\b","",text)
+        text=re.sub(r"\bWINHTTP_(?:"+"|".join(http_flags)+r")\b","",text)
+    marker=denied.search(text) or re.search(r"https://|SECURITY_FLAG_IGNORE|\b(?:GetProcAddress|LoadLibrary\w*|URLDownload\w*|GetAddrInfo\w*|OpenProcess|Invoke-WebRequest|Start-Process)\b",text,re.I)
+    require(not marker,f"{name} forbidden source reference: {marker and marker.group()}")
 
 def test(exe):
+    audit_sources()
     require(export_names("d2d1.dll").get(1)=="D2D1CreateFactory","D2D1 ordinal mismatch")
     require(check("KERNEL32.dll","ReadFile")=="kernel32!ReadFile","clean")
-    for dll,sym in [("winhttp","WinHttpOpen"),("ws2_32","socket"),("kernel32","GetSystemFirmwareTable"),
+    require(check("winhttp.dll","WinHttpOpen")=="winhttp!WinHttpOpen","updater")
+    require(check("kernel32.dll","CreateProcessW")=="kernel32!CreateProcessW","relaunch")
+    for dll,sym in [("winhttp","WinHttpWriteData"),("kernel32","CreateProcessA"),("ws2_32","socket"),("kernel32","GetSystemFirmwareTable"),
                     ("advapi32","EventWriteTransfer"),("kernel32","CfHydratePlaceholder"),
                     ("onnxruntime","OrtGetApiBase"),("kernel32",None),("newlib","Unknown")]:
         try: check(dll+".dll",sym)
         except ValueError: continue
         raise AssertionError(dll)
+    source=(Path(__file__).resolve().parent.parent/"src"/"updater.cpp").read_text(encoding="utf-8")
+    for name,code in [("main.cpp","WinHttpOpen"),("register.ps1",release_urls[0]),("main.cpp","CreateProcessW"),
+                      ("updater.cpp",source+" https://example.org"),("updater.cpp",source+" CreateProcessW("),
+                      ("updater.cpp",source+" SECURITY_FLAG_IGNORE_UNKNOWN_CA"),
+                      ("updater.cpp",source+" WINHTTP_OPTION_SECURITY_FLAGS"),
+                      ("updater.cpp",source+" WinHttpOpenRequest(0)"),
+                      ("updater.cpp",source.replace("WINHTTP_DISABLE_REDIRECTS","0")),
+                      ("updater.cpp",source.replace("WINHTTP_FLAG_SECURE","0"))]:
+        try: audit_source(name,code)
+        except ValueError: continue
+        raise AssertionError(name)
     data=Path(exe).read_bytes()
     imports(data)
     for path in ("unknown.dll","hidden.onnxe","payload.png"):
@@ -114,7 +169,10 @@ def test(exe):
     print("privacy fixtures passed")
 
 if __name__=="__main__":
-    if sys.argv[1]=="--test":
+    if len(sys.argv)==1:
+        audit_sources()
+        print("source audit passed")
+    elif sys.argv[1]=="--test":
         test(sys.argv[2])
     else:
         audit_sources()

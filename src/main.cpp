@@ -178,9 +178,21 @@ LRESULT Viewer::event(UINT m,WPARAM a,LPARAM b){
     case ready:{
         if(!shut){primary.deliver();secondary.deliver();}return 0;
     }
+    case update::message:{
+        if(shut)return 0;
+        using update::State;
+        auto result=updater.complete(State(a));
+        if(result==State::Hidden)return 0;
+        if(result==State::Current)ask(tr(L"No direct update available.",L"لا يوجد تحديث مباشر متاح."));
+        if(result==State::CheckError)ask(tr(L"Could not check for updates.",L"تعذّر التحقق من التحديثات."),MB_ICONWARNING);
+        // The user may have started editing or opened a dialog during the download.
+        if(result==State::Ready&&!busy&&!paused&&!drag&&!pressed&&!changed()&&panel!=2&&!full)applyUpdate();
+        else redraw();
+        return 0;
+    }
     case WM_CLOSE:if(abandon())DestroyWindow(win);return 0;
     case WM_DESTROY:{
-        shut=true;schedule();primary.stop();secondary.stop();
+        shut=true;schedule();updater.stop();primary.stop();secondary.stop();
         PostQuitMessage(0);return 0;
     }
     }
@@ -195,7 +207,12 @@ static LRESULT CALLBACK windowProc(HWND w,UINT msg,WPARAM a,LPARAM b){
     auto view=(Viewer*)GetWindowLongPtrW(w,GWLP_USERDATA);
     return view?view->event(msg,a,b):DefWindowProcW(w,msg,a,b);
 }
-static int run(HINSTANCE inst,PWSTR cmd,int show){
+static int run(HINSTANCE inst,int show){
+    // Shell launchers may quote switches or leave trailing whitespace.
+    int count=0;auto args=CommandLineToArgvW(GetCommandLineW(),&count);
+    if(!args)return 1;
+    Str arg=count>1?args[1]:L"";
+    LocalFree(args);
     Viewer v;
     WNDCLASSEXW wc{sizeof wc};wc.hInstance=inst;wc.lpfnWndProc=windowProc;wc.style=CS_DBLCLKS;
     wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(inst,MAKEINTRESOURCEW(101));wc.lpszClassName=L"LocalPhotosWindow";
@@ -205,24 +222,25 @@ static int run(HINSTANCE inst,PWSTR cmd,int show){
     auto hwnd=CreateWindowExW(0,wc.lpszClassName,L"Local Photos",WS_OVERLAPPEDWINDOW,
         (r.left+r.right-W)/2,(r.top+r.bottom-H)/2,W,H,nullptr,nullptr,inst,&v);
     if(!hwnd)return 2;
-    if(!wcscmp(cmd,L"--test-warp")||!wcscmp(cmd,L"--test-hardware")){
-        int code=smoke(hwnd,!wcscmp(cmd,L"--test-warp"));DestroyWindow(hwnd);return code;
+    if(arg==L"--test-warp"||arg==L"--test-hardware"){
+        int code=smoke(hwnd,arg==L"--test-warp");DestroyWindow(hwnd);return code;
     }
-    const bool testWarpView=!wcscmp(cmd,L"--test-view-warp");
+    const bool testWarpView=arg==L"--test-view-warp";
     if(!v.gpu.init(hwnd,testWarpView)){v.gpu=Renderer{};if(!v.gpu.init(hwnd,true))return 3;}
-    if(testWarpView||!wcscmp(cmd,L"--test-view")){
+    if(testWarpView||arg==L"--test-view"){
         int code=viewerTest(v);DestroyWindow(hwnd);return code;
     }
+    update::cleanup();
     v.primary.start(hwnd);v.secondary.start(hwnd);v.palette();DragAcceptFiles(hwnd,TRUE);
     registerDefaultApp(hwnd,L"",v.ar,true);
     ShowWindow(hwnd,show);UpdateWindow(hwnd);
-    int count=0;auto args=CommandLineToArgvW(GetCommandLineW(),&count);
-    if(args&&count>1)v.open(args[1]);if(args)LocalFree(args);
+    if(!arg.empty())v.open(arg);
+    v.updater.startup(hwnd);
     MSG msg{};
     while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
     return int(msg.wParam);
 }
-int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR cmd,int show){
+int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
     if(FAILED(OleInitialize(nullptr)))return 4;
-    int result=run(inst,cmd,show);OleUninitialize();return result;
+    int result=run(inst,show);OleUninitialize();return result;
 }

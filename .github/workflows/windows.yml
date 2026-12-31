@@ -100,10 +100,11 @@ jobs:
           - Cached thumbnail preview and cancellable lookahead for the two adjacent images.
           - Save copy or replace in PNG, JPEG, WebP, BMP, TIFF, JXR/WDP, TGA, QOI or ICO. JPEG metadata retention is opt-in.
           - Format changes verify the output before recycling the original. Only the active page or frame is exported.
-          - No updater, account, cloud integration, WebView2, AI models or runtime downloads.
+          - Optional daily GitHub update check. Choose Update Now to verify and replace the executable.
+          - No telemetry, account, cloud integration, WebView2 or AI models.
 
           Compare the archive and extracted executable with SHA256SUMS.txt. Windows 11 and all camera RAW models have not been verified.
           "@ | Set-Content notes.md -Encoding utf8
-          gh release create $env:TAG LocalPhotos-x64.zip SHA256SUMS.txt --verify-tag --title "Local Photos $env:TAG" --notes-file notes.md
+          gh release create $env:TAG LocalPhotos-x64.zip verified/LocalPhotos.exe SHA256SUMS.txt --verify-tag --title "Local Photos $env:TAG" --notes-file notes.md
           if ($LASTEXITCODE) { throw 'Release publishing failed' }
           gh release view $env:TAG --json tagName,url,isDraft,assets

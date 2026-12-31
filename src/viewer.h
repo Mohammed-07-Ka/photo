@@ -2,6 +2,7 @@
 #include "render.h"
 #include "jobs.h"
 #include "tools.h"
+#include "updater.h"
 #include <shellapi.h>
 #include <dwmapi.h>
 #include <windowsx.h>
@@ -13,6 +14,7 @@ enum Action {
     Play,PageBack,PageNext,SortName,SortDate,SortSize,SortArea,Rename,DeleteItem,Copy,CopyPath,Explorer,Wallpaper,Print,
     Language,Theme,FollowSystem,SetDefault,Gps,Save,Overwrite,Metadata,Undo,Redo,Compare,FlipX,FlipY,Resize,Reset,
     ZoomBar,SaveOptions,CancelEdit,InkSize,PauseIcon,CloseIcon,ChevronDown,LeftIcon,RightIcon,MoonIcon,
+    CheckUpdates,AutoUpdates,UpdateNow,UpdateLater,
     TabCrop,TabAdjust,TabFilter,TabMarkup, Adjust=100,Ratio=150,Tool=170,Filter=190,Swatch=210,Thumb=1000
 };
 inline constexpr int filterCount=8;
@@ -27,6 +29,7 @@ inline Str num(int n){return std::to_wstring(n);}
 struct Viewer {
     HWND win{};
     Renderer gpu;
+    update::Updater updater;
     Worker primary,secondary;
     std::vector<Entry> files;
     std::map<Str,Picture> thumbs;
@@ -79,6 +82,8 @@ struct Viewer {
     void drawStrip(Rect area);
     void drawSide(Rect area);
     void toolbar(Rect area);
+    void updateBanner(Rect area);
+    void applyUpdate();
     void footer(Rect area);
     void icon(Rect box,int id,unsigned color,float size=19);
     void line(Point a,Point b,unsigned color,float thickness=1);

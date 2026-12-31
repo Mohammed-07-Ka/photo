@@ -1,10 +1,75 @@
 #include <objbase.h>
 #include "tools.h"
 #include "image.h"
+#include "updater.h"
 #include <cstdio>
+#include <cstring>
 using namespace lp;
 #define CHECK(x) do{if(!(x)){fprintf(stderr,"Failed at %d: %s\n",__LINE__,#x);return 1;}}while(false)
+static int updates(){
+    using namespace lp::update;
+    CHECK(newer(L"1.2.2",L"v1.2.3"));
+    CHECK(newer(L"1.2.9",L"1.10.0")&&!newer(L"1.10.0",L"1.2.9"));
+    for(auto tag:{L"v1.2.2",L"v1.2",L"v1.3.0-beta.1",L"v01.3.0",L"2.0.0x",L"v4294967296.1.1",L"",L"v1..3"})
+        CHECK(!newer(L"1.2.2",tag));
+    for(auto host:{L"api.github.com",L"github.com",L"release-assets.githubusercontent.com",L"objects.githubusercontent.com"})
+        CHECK(allowedUrl(Str(L"https://")+host+L"/download?x=1"));
+    for(auto url:{L"http://github.com/a",L"https://u@github.com/a",L"https://github.com@evil.com/a",
+                  L"https://evil.com/a",L"https://github.com.evil.com/a",L"https://github.com:443/a",
+                  L"https://github.com\\evil/a",L"https://github.com/a\r\nx",L"//github.com/a"})
+        CHECK(!allowedUrl(url));
+    const std::string fields=R"({"tag_name":"v1.2.3","draft":false,"prerelease":false,"assets":)";
+    const std::string json=fields+R"([
+        {"name":"LocalPhotos.exe","uploader":{"name":"other","draft":true},
+         "browser_download_url":"https://github.com/Mohammed-07-Ka/Local_Photo/releases/download/v1.2.3/LocalPhotos.exe"},
+        {"browser_download_url":"https://github.com/Mohammed-07-Ka/Local_Photo/releases/download/v1.2.3/SHA256SUMS.txt",
+         "name":"SHA256SUMS.txt"}],"body":"\u0645 \"draft\"","extra":[true,false,null,-2.5e+3]})";
+    Release r;
+    CHECK(parseRelease(json,r)&&r.tag==L"v1.2.3"&&r.direct());
+    CHECK(parseRelease(fields+"[]}",r)&&!r.direct());
+    for(auto key:{"draft","prerelease"}){
+        auto bad=json;bad.replace(bad.find("false",bad.find(key)),5,"true");
+        CHECK(!parseRelease(bad,r));
+    }
+    auto bad=json;bad.replace(bad.find("github.com"),10,"github.com.evil.com");
+    CHECK(!parseRelease(bad,r)&&!r.direct());
+    bad=json;bad.replace(bad.find("SHA256SUMS.txt"),14,"other");
+    CHECK(!parseRelease(bad,r));
+    bad=json;bad.replace(bad.rfind("SHA256SUMS.txt"),14,"other");
+    CHECK(parseRelease(bad,r)&&!r.direct());
+    CHECK(!parseRelease(json.substr(0,json.size()-1),r));
+    CHECK(!parseRelease(R"({"tag_name":"v1.2.3","assets":[]})",r));
+    CHECK(!parseRelease(fields+"[],\"body\":\"\xff\"}",r));
+    CHECK(!parseRelease(json+"!",r)&&!parseRelease(fields+"[{} ,]}",r));
+    CHECK(!parseRelease(fields+R"([],"draft":false})",r));
+    CHECK(!parseRelease(fields+R"([],"extra":01})",r));
+    CHECK(!parseRelease(fields+R"([],"extra":"\uD800"})",r));
+    CHECK(!parseRelease(fields+"[],\"extra\":"+std::string(32,'[')+"0"+std::string(32,']')+"}",r));
+    CHECK(!parseRelease(json+std::string(256*1024,' '),r));
+    std::string hash(64,'a'),entry=hash+"  LocalPhotos.exe\r\n";
+    Digest a{},b{};
+    CHECK(checksum(hash+"  LocalPhotos-x64.zip\n"+entry,a));
+    b.fill(0xaa);CHECK(equal(a,b));
+    for(auto& byte:b){byte^=1;CHECK(!equal(a,b));byte^=1;}
+    CHECK(!checksum(hash+"  localphotos.exe",a)&&!checksum(hash+"  LocalPhotos.exe.old",a));
+    CHECK(!checksum(entry+entry,a)&&!checksum(entry.substr(1),a)&&!checksum("g"+entry.substr(1),a));
+    CHECK(!checksum(std::string(16384,' ')+entry,a)&&!checksum("",a));
+    CHECK(!x64Image("MZ")&&!x64Image(std::string(1024,'X')));
+    IMAGE_DOS_HEADER dos{};dos.e_magic=IMAGE_DOS_SIGNATURE;dos.e_lfanew=sizeof dos;
+    IMAGE_NT_HEADERS64 nt{};nt.Signature=IMAGE_NT_SIGNATURE;
+    nt.FileHeader.Machine=IMAGE_FILE_MACHINE_AMD64;nt.FileHeader.NumberOfSections=1;
+    nt.FileHeader.Characteristics=IMAGE_FILE_EXECUTABLE_IMAGE;
+    nt.FileHeader.SizeOfOptionalHeader=sizeof nt.OptionalHeader;nt.OptionalHeader.Magic=IMAGE_NT_OPTIONAL_HDR64_MAGIC;
+    std::string pe(sizeof dos+sizeof nt,0);
+    std::memcpy(pe.data(),&dos,sizeof dos);std::memcpy(pe.data()+sizeof dos,&nt,sizeof nt);
+    CHECK(x64Image(pe)&&!x64Image(pe.substr(0,pe.size()-1)));
+    nt.FileHeader.Machine=IMAGE_FILE_MACHINE_I386;
+    std::memcpy(pe.data()+sizeof dos,&nt,sizeof nt);
+    CHECK(!x64Image(pe));
+    return 0;
+}
 int wmain(int argc,wchar_t** argv){
+    CHECK(updates()==0);
     for(auto bad:{L"\\\\host\\share",L"//host/share",L"\\\\?\\C:\\test",L"https://host",L"C:\\..\\test",L"C:\\file:stream",L"..\\file"})
         CHECK(!local(bad));
     for(auto n:{L".",L"nul.jpg",L"CON",L"COM1.foo",L"AUX ",L"abc\\foo",L"test:123",L"a."})CHECK(!validName(n));

@@ -144,14 +144,15 @@ if(TARGET heif)
   target_link_libraries(heif PRIVATE de265 aom)
 endif()
 
-add_library(core STATIC src/local.cpp src/image.cpp src/codecs.cpp)
+add_library(core STATIC src/local.cpp src/image.cpp src/codecs.cpp src/updater.cpp)
+target_compile_definitions(core PRIVATE LP_VERSION=L"${PROJECT_VERSION}")
 target_include_directories(core PUBLIC src PRIVATE
   "${webp_SOURCE_DIR}/src"
   "${lunasvg_SOURCE_DIR}/include"
   "${libheif_SOURCE_DIR}/libheif/api"
   "${libheif_BINARY_DIR}")
 target_compile_definitions(core PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN WINVER=0x0A00 _WIN32_WINNT=0x0A00)
-target_link_libraries(core PUBLIC webp lunasvg heif windowscodecs ole32 oleaut32 uuid propsys)
+target_link_libraries(core PUBLIC webp lunasvg heif windowscodecs ole32 oleaut32 uuid propsys bcrypt winhttp)
 
 add_executable(shaderbuild src/shaderbuild.cpp)
 target_link_libraries(shaderbuild PRIVATE d3dcompiler)

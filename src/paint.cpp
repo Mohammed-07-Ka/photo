@@ -67,7 +67,7 @@ void Viewer::chip(Rect r,int id,Str text,bool active){
         float mid=(r.left+r.right)/2;
         fill({mid-7*dpi,r.bottom-2*dpi,mid+7*dpi,r.bottom},accent,1);
     }
-    if(id==SaveOptions||(!photo&&id==Open&&active)){
+    if(id==SaveOptions||id==UpdateNow||(!photo&&id==Open&&active)){
         fill(r,pressed==id?sub:accent,6);
         col=hc?rgb(COLOR_HIGHLIGHTTEXT):dark?0x102332:0xffffff;
     }
@@ -137,6 +137,36 @@ void Viewer::toolbar(Rect area){
         else{chip(box(W-207,35),PageBack,L"");chip(box(W-171,35),PageNext,L"");}
     }
     chip(box(W-132,38),Language,L"");chip(box(W-92,38),Theme,L"");chip(box(W-48,38),More,L"");
+}
+void Viewer::updateBanner(Rect area){
+    using update::State;
+    const float d=dpi,W=width(area)/d;
+    auto box=[&](float x,float w){
+        if(ar)x=W-x-w;
+        return Rect{x*d,area.top+6*d,(x+w)*d,area.bottom-6*d};
+    };
+    fill(area,bar);fill({0,area.bottom-1,area.right,area.bottom},edge);
+    Str text;
+    bool retry=true;
+    switch(updater.state){
+    case State::Available:
+        text=tr(L"New version available  ",L"يتوفر إصدار جديد  ")+updater.release.tag;retry=false;break;
+    case State::Ready:text=tr(L"Verified. Ready to restart.",L"تم التحقق. جاهز لإعادة التشغيل.");retry=false;break;
+    case State::Downloading:text=tr(L"Downloading…",L"جارٍ التنزيل…");break;
+    case State::Verifying:text=tr(L"Verifying…",L"جارٍ التحقق…");break;
+    case State::DownloadError:text=tr(L"Download failed.",L"تعذّر تنزيل التحديث.");break;
+    case State::VerifyError:text=tr(L"Update failed verification.",L"فشل التحقق من التحديث.");break;
+    case State::FolderError:text=tr(L"Use LocalPhotos.exe in a writable local folder.",L"ضع LocalPhotos.exe في مجلد محلي قابل للكتابة.");break;
+    case State::InstallError:text=tr(L"Update failed. Original restored.",L"فشل التحديث. تمت استعادة النسخة الأصلية.");break;
+    case State::RecoveryError:text=tr(L"Restore LocalPhotos.exe.old manually.",L"استعد LocalPhotos.exe.old يدويًا.");break;
+    default:return;
+    }
+    bool progress=updater.state==State::Downloading||updater.state==State::Verifying;
+    label(box(16,W-(progress?32:218)),text,fg,13,true,true);
+    if(progress)return;
+    if(updater.state!=State::RecoveryError)
+        chip(box(W-194,106),UpdateNow,retry?tr(L"Retry",L"إعادة المحاولة"):L"Update Now",true);
+    chip(box(W-82,70),UpdateLater,tr(L"Later",L"لاحقًا"));
 }
 void Viewer::footer(Rect area){
     const float d=dpi,W=width(area)/d;
@@ -273,7 +303,9 @@ void Viewer::paint(){
     auto d=gpu.dc.Get();d->BeginDraw();d->Clear(C(bg));hits.clear();
     float W=float(gpu.w),H=float(gpu.h),D=dpi;
     bool film=panel!=2&&strip&&!full&&!files.empty()&&H/D>440;
-    float top=full?0:52*D,bottom=full?H:H-48*D,base=bottom-(film?72*D:0);
+    // Keep the editor's crop coordinates and full-height side panel stable.
+    bool banner=!full&&panel!=2&&updater.state!=update::State::Hidden;
+    float top=full?0:(banner?96:52)*D,bottom=full?H:H-48*D,base=bottom-(film?72*D:0);
     float side=panel&&!full?std::min(W*.53f,332*D):0;
     drawImage({ar?side:0,top,ar?W:W-side,base});
     if(!full){
@@ -282,7 +314,9 @@ void Viewer::paint(){
             float separator=roundf(ar?side:W-side);fill({separator,top,separator+1,bottom},edge);
         }
         if(film)drawStrip({ar?side:0,base,ar?W:W-side,bottom});
-        toolbar({0,0,W,top});footer({0,bottom,W,H});
+        toolbar({0,0,W,52*D});
+        if(banner)updateBanner({0,52*D,W,top});
+        footer({0,bottom,W,H});
     }
     prefetch();
     auto hr=d->EndDraw();

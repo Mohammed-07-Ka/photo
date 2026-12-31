@@ -73,6 +73,9 @@ void Viewer::popup(int id){
         add(FollowSystem,tr(L"Follow system",L"اتّباع النظام"),theme==0);
         add(Language,ar?L"English":L"العربية");sep();
         add(SetDefault,tr(L"Set as default app…",L"تعيين كتطبيق افتراضي…"));
+        sep();
+        add(CheckUpdates,tr(L"Check for updates",L"التحقق من التحديثات"));
+        add(AutoUpdates,tr(L"Auto-check updates",L"فحص تلقائي للتحديثات"),updater.automatic);
     }else{
         add(Save,tr(L"Save copy    Ctrl+S",L"حفظ نسخة    Ctrl+S"));
         add(Overwrite,tr(L"Replace…",L"استبدال الأصل…"));sep();
@@ -102,6 +105,10 @@ void Viewer::toggleFull(){
     }
     redraw();
 }
+void Viewer::applyUpdate(){
+    if(updater.install(path))DestroyWindow(win);
+    else redraw();
+}
 void Viewer::command(int id){
     Point mid{(stage.left+stage.right)/2,(stage.top+stage.bottom)/2};
     if(panel==2&&(id>=Thumb||id==Strip||id==Prev||id==Next||id==Slides||id==Play))return;
@@ -118,6 +125,19 @@ void Viewer::command(int id){
     case FollowSystem:theme=0;palette();return;
     case Language:ar=!ar;palette();return;
     case SetDefault:registerDefaultApp(win,path,ar);return;
+    case CheckUpdates:
+        if(full)toggleFull();
+        updater.check(true);redraw();return;
+    case AutoUpdates:
+        if(!updater.toggle())ask(tr(L"Could not save update settings.",L"تعذّر حفظ إعدادات التحديث."));
+        return;
+    case UpdateLater:updater.later();redraw();return;
+    case UpdateNow:
+        if(panel==2||full)return;
+        if(updater.state==update::State::Ready){
+            if(!busy&&abandon())applyUpdate();
+        }else{updater.download();redraw();}
+        return;
     case Fullscreen:toggleFull();return;
     case Strip:strip=!strip;redraw();return;
     case Slides:

@@ -103,6 +103,29 @@ int viewerTest(Viewer& v){
         }
         return true;
     };
+    // Synthetic releases exercise the real hit list without starting the updater.
+    using update::State;
+    v.updater.release.tag=L"v1.2.3";
+    for(bool rtl:{false,true}){
+        v.dpi=1.5f;v.ar=rtl;v.palette();
+        if(!v.gpu.resize(831,705))return 84;
+        for(auto state:{State::Available,State::Downloading,State::Verifying,State::VerifyError,State::Ready}){
+            v.updater.state=state;v.paint();
+            if(!verify()||v.stage.top!=96*v.dpi)return 85;
+            bool progress=state==State::Downloading||state==State::Verifying;
+            int buttons=0;
+            for(auto& hit:v.hits)if(hit.id==UpdateNow||hit.id==UpdateLater){
+                if(hit.box.top<52*v.dpi||hit.box.bottom>v.stage.top)return 86;
+                if((hit.box.left>v.gpu.w/2)==rtl)return 87;
+                ++buttons;
+            }
+            if(buttons!=(progress?0:2))return 88;
+        }
+        v.command(ToggleEdit);v.paint();
+        if(!verify()||v.stage.top!=52*v.dpi||!v.cropping())return 89;
+        v.command(ToggleEdit);v.updater.state=State::Hidden;v.paint();
+        if(!verify()||v.stage.top!=52*v.dpi)return 90;
+    }
     for(float dpi:{1.f,1.5f,2.f}){
         v.dpi=dpi;v.ar=dpi==1.5f;v.palette();
         if(!v.gpu.resize(UINT(710*dpi),UINT(502*dpi)))return 26;
